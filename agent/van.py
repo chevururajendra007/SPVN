@@ -13,6 +13,7 @@ Positions are stored (encrypted) in the Vercel Neon Postgres database via store.
 import hmac
 import json
 import os
+import re
 import time
 from datetime import datetime
 
@@ -162,7 +163,7 @@ def _provider() -> str:
 
 
 def _geo_key(lat, lon):
-    return f"geo3:{_provider()}:{round(lat, 4)}:{round(lon, 4)}"
+    return f"geo4:{_provider()}:{round(lat, 4)}:{round(lon, 4)}"
 
 
 def _join(*xs) -> str:
@@ -184,26 +185,65 @@ def _format_place(a: dict, name: str = "", kind: str = "") -> str:
     return place
 
 
+_STREET = re.compile(r"\b(\d+(st|nd|rd|th)|street|st|road|rd|lane|ln|cross|main|marg|veedhi|vidhi|avenue|line)\b", re.I)
+_SKIP = re.compile(r"^(\d{6}|[A-Z0-9]{4}\+[A-Z0-9]{2,3}.*|india|andhra pradesh)$", re.I)
+
+
+def _street_from(results: list) -> str | None:
+    """A lane / street name such as '3rd Street' from any part of the reply: a street-type component,
+    a result's name, or the first part of a full address line. Earlier (closer) results win."""
+    for r in results:
+        cands = [c["long_name"] for c in r.get("address_components", [])
+                 if set(c.get("types", [])) & {"route", "street_address", "street", "sublocality_level_3",
+                                               "sublocality_level_4", "neighborhood", "premise"}]
+        cands.append(r.get("name") or "")
+        cands.extend(x.strip() for x in (r.get("formatted_address") or "").split(",")[:2])
+        for x in cands:
+            if x and not _SKIP.match(x) and x.lower() not in ("unnamed road", "unnamed") and _STREET.search(x):
+                return x
+    return None
+
+
 def _format_google(results: list) -> str:
-    """Google reverse-geocode results -> 'NCR Nagar Rd, NCR Nagar, Kota' (with a landmark when given)."""
+    """Google / Ola reverse-geocode results -> '3rd Street, NCR Nagar, Kota' (with a landmark when given)."""
     comp, landmark = {}, ""
     for r in results:
         types = set(r.get("types", []))
-        if not landmark and types & {"point_of_interest", "establishment", "premise"}:
+        if not landmark and types & {"point_of_interest", "establishment"}:
             landmark = next((c["long_name"] for c in r.get("address_components", [])
-                             if set(c["types"]) & {"point_of_interest", "establishment", "premise"}), "")
+                             if set(c["types"]) & {"point_of_interest", "establishment"}), "") or r.get("name") or ""
         for c in r.get("address_components", []):
-            for t in c["types"]:
+            for t in c.get("types", []):
                 comp.setdefault(t, c["long_name"])
-    road = comp.get("route")
+    road = _street_from(results) or comp.get("route")
     if road and road.lower() in ("unnamed road", "unnamed"):
         road = None
-    area = comp.get("sublocality_level_2") or comp.get("sublocality_level_1") or comp.get("neighborhood")
     town = comp.get("locality") or comp.get("administrative_area_level_3")
+    area = (comp.get("sublocality_level_1") or comp.get("sublocality") or comp.get("sublocality_level_2")
+            or comp.get("neighborhood"))
+    upper = comp.get("administrative_area_level_3") or comp.get("administrative_area_level_2")
+    if (not area or area == town) and upper and upper != town:  # Ola often gives the colony as the locality
+        area, town = town, upper
+    if not area and not town and results:  # no parts given: take area and town from the address line
+        rest = [x.strip() for x in (results[0].get("formatted_address") or "").split(",")
+                if x.strip() and not _SKIP.match(x.strip()) and x.strip() != road]
+        area, town = (rest + [None, None])[:2]
+        if town and re.search(r"\d{6}", town):
+            town = None
     place = _join(road, area, town)
     if not place and results:  # provider gave only a full address line: keep its first 3 parts
-        place = ", ".join([x.strip() for x in (results[0].get("formatted_address") or "").split(",") if x.strip()][:3])
-    return f"near {landmark}, {place}" if landmark and landmark != road else place
+        place = ", ".join([x.strip() for x in (results[0].get("formatted_address") or "").split(",")
+                           if x.strip() and not _SKIP.match(x.strip())][:3])
+    return f"near {landmark}, {place}" if landmark and landmark != road and landmark not in place else place
+
+
+def _log_reply(provider: str, results: list):
+    """One short line per NEW place (lookups are cached), to see what the provider really sends."""
+    parts = []
+    for r in results[:3]:
+        comps = ";".join(f"{'/'.join(c.get('types', [])[:2])}={c.get('long_name')}" for c in r.get("address_components", [])[:6])
+        parts.append(f"[{r.get('name', '')}|{(r.get('formatted_address') or '')[:90]}|{comps}]")
+    print(f"[van] {provider} reply: " + " ".join(parts)[:900])
 
 
 def _lookup(lat: float, lon: float) -> str:
@@ -224,6 +264,7 @@ def _lookup(lat: float, lon: float) -> str:
             data = json.loads(r.read())
         if str(data.get("status", "ok")).lower() not in ("ok", "zero_results"):
             raise RuntimeError(f"ola {data.get('status')} {data.get('error_message', '')}")
+        _log_reply("ola", data.get("results", []))
         return _format_google(data.get("results", []))  # same result shape as Google
     q = urllib.parse.urlencode({"format": "jsonv2", "lat": lat, "lon": lon, "zoom": 18,
                                 "addressdetails": 1, "accept-language": "en"})
@@ -240,19 +281,19 @@ def place_name(lat: float, lon: float, dev: str | None = None) -> str | None:
         return None
     google = _provider() in ("google", "ola")  # paid-tier providers: daily cap, no 1-per-second rule
     if dev:  # van hardly moved: keep its last name, no new lookup
-        last = store.get(f"geo:last:{dev}")
+        last = store.get(f"geo4:last:{dev}")
         if last and _km(last, {"lat": lat, "lon": lon}) * 1000 < (60 if google else 25):
             return last["name"] or None
     key = _geo_key(lat, lon)
     hit = store.get(key)
     if hit is None:
         if not google and store.get("geo:busy"):  # OpenStreetMap: max one lookup per second
-            return (store.get(f"geo:last:{dev}") or {}).get("name") if dev else None
+            return (store.get(f"geo4:last:{dev}") or {}).get("name") if dev else None
         day = f"geo:count:{time.strftime('%Y-%m-%d')}"
         used = store.get(day) or 0
         cap = int(os.getenv("GEO_DAILY_MAX", "2500" if _provider() == "ola" else "300"))
         if google and used >= cap:
-            return (store.get(f"geo:last:{dev}") or {}).get("name") if dev else None
+            return (store.get(f"geo4:last:{dev}") or {}).get("name") if dev else None
         if not google:
             store.set("geo:busy", 1, ttl=2)
         try:
@@ -264,7 +305,7 @@ def place_name(lat: float, lon: float, dev: str | None = None) -> str | None:
             store.set(key, "", ttl=600)
             hit = ""
     if dev:
-        store.set(f"geo:last:{dev}", {"lat": lat, "lon": lon, "name": hit}, ttl=86400)
+        store.set(f"geo4:last:{dev}", {"lat": lat, "lon": lon, "name": hit}, ttl=86400)
     return hit or None
 
 

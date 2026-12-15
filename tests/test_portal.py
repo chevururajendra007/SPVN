@@ -629,7 +629,19 @@ def test_van_place_name_and_nearest_stop(client, monkeypatch):
     monkeypatch.setattr(urllib.request, "urlopen", ola_open)
     assert van.place_name(14.0611, 79.9811, "van-o") == "NCR Nagar 2 Main Rd, Kota"
     assert "api.olamaps.io" in seen[0] and "api_key=ola-test" in seen[0]
-    assert van._format_google([{"formatted_address": "Gandhi Rd, Kota, Andhra Pradesh, India"}]) == "Gandhi Rd, Kota, Andhra Pradesh"
+    assert van._format_google([{"formatted_address": "Gandhi Rd, Kota, Andhra Pradesh, India"}]) == "Gandhi Rd, Kota"
+    # lane name only in the full address line / name -> still shown ("3rd Street, NCR Nagar, Kota")
+    ola_lane = [{"name": "", "formatted_address": "3rd Street, NCR Nagar, Kota, Andhra Pradesh 524411, India",
+                 "types": ["sublocality"], "address_components": [
+                     {"long_name": "NCR Nagar", "types": ["sublocality"]},
+                     {"long_name": "Kota", "types": ["locality"]}]}]
+    assert van._format_google(ola_lane) == "3rd Street, NCR Nagar, Kota"
+    ola_locality_only = [{"formatted_address": "NCR Nagar, Kota, Andhra Pradesh 524411, India",
+                          "address_components": [{"long_name": "NCR Nagar", "types": ["locality"]},
+                                                 {"long_name": "Kota", "types": ["administrative_area_level_3"]}]},
+                         {"name": "Third Street", "formatted_address": "Third Street, NCR Nagar, Kota",
+                          "address_components": []}]
+    assert van._format_google(ola_locality_only) == "Third Street, NCR Nagar, Kota"
     st = van.nearest_stop({"lat": 14.0391, "lon": 79.9712},
                           [{"name": "Far", "lat": 14.20, "lon": 79.90}, {"name": "NCR Nagar", "lat": 14.0400, "lon": 79.9712}])
     assert st["name"] == "NCR Nagar" and 50 < st["m"] < 150
