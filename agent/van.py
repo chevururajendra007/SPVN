@@ -129,6 +129,10 @@ def vans(route_list: list[dict], only_routes: set | None = None) -> list[dict]:
         if p and now - p["ts"] > OLD_POINT:
             p = None  # weeks-old position: don't show it as where the van is
         pos = _pos(p, now, r.get("device_id"))
+        hb = (store.get("van:alive", {}) or {}).get(r.get("device_id") or "")
+        if hb and now - hb["ts"] < STALE_AFTER and (not p or hb["ts"] > p["ts"] + 120):
+            r = dict(r, phone_on={"age_s": int(now - hb["ts"]), "battery": hb.get("battery"),
+                                  "charging": hb.get("charging")})
         if pos:
             pos["place"] = place_name(pos["lat"], pos["lon"], r.get("device_id"))
             pos["near_stop"] = nearest_stop(pos, r.get("stops"))
@@ -163,7 +167,7 @@ def _provider() -> str:
 
 
 def _geo_key(lat, lon):
-    return f"geo4:{_provider()}:{round(lat, 4)}:{round(lon, 4)}"
+    return f"geo5:{_provider()}:{round(lat, 4)}:{round(lon, 4)}"
 
 
 def _join(*xs) -> str:
@@ -205,36 +209,56 @@ def _street_from(results: list) -> str | None:
 
 
 def _format_google(results: list) -> str:
-    """Google / Ola reverse-geocode results -> '3rd Street, NCR Nagar, Kota' (with a landmark when given)."""
-    comp, landmark = {}, ""
-    for r in results:
-        types = set(r.get("types", []))
-        if not landmark and types & {"point_of_interest", "establishment"}:
-            landmark = next((c["long_name"] for c in r.get("address_components", [])
-                             if set(c["types"]) & {"point_of_interest", "establishment"}), "") or r.get("name") or ""
+    """Google / Ola reverse-geocode results -> 'near SBI ATM, NCR Nagar Rd, Kota'.
+    The road, its area and town come from the SAME result; the nearest named place (first result that is
+    not a road or an area) is added as a landmark. Results are in distance order."""
+    def comps(r):
+        d = {}
         for c in r.get("address_components", []):
             for t in c.get("types", []):
-                comp.setdefault(t, c["long_name"])
-    road = _street_from(results) or comp.get("route")
-    if road and road.lower() in ("unnamed road", "unnamed"):
-        road = None
-    town = comp.get("locality") or comp.get("administrative_area_level_3")
-    area = (comp.get("sublocality_level_1") or comp.get("sublocality") or comp.get("sublocality_level_2")
-            or comp.get("neighborhood"))
-    upper = comp.get("administrative_area_level_3") or comp.get("administrative_area_level_2")
-    if (not area or area == town) and upper and upper != town:  # Ola often gives the colony as the locality
+                d.setdefault(t, c["long_name"])
+        return d
+
+    def first_part(r):
+        return (r.get("formatted_address") or "").split(",")[0].strip()
+
+    street_r, road = None, None
+    for r in results:  # nearest result that names a street
+        for x in [c["long_name"] for c in r.get("address_components", [])
+                  if set(c.get("types", [])) & {"route", "street_address", "street"}] + [r.get("name") or "", first_part(r)]:
+            if x and not _SKIP.match(x) and x.lower() not in ("unnamed road", "unnamed") and _STREET.search(x):
+                street_r, road = r, x
+                break
+        if road:
+            break
+    base = street_r or (results[0] if results else {})
+    c = comps(base)
+    town = c.get("locality") or c.get("administrative_area_level_3")
+    area = c.get("sublocality_level_2") or c.get("sublocality_level_1") or c.get("sublocality") or c.get("neighborhood")
+    upper = c.get("administrative_area_level_3") or c.get("administrative_area_level_2")
+    if (not area or area == town) and upper and upper != town:  # colony given as the locality
         area, town = town, upper
-    if not area and not town and results:  # no parts given: take area and town from the address line
-        rest = [x.strip() for x in (results[0].get("formatted_address") or "").split(",")
+    if not area and not town and base:  # no parts given: take them from the address line
+        rest = [x.strip() for x in (base.get("formatted_address") or "").split(",")
                 if x.strip() and not _SKIP.match(x.strip()) and x.strip() != road]
         area, town = (rest + [None, None])[:2]
         if town and re.search(r"\d{6}", town):
             town = None
+    areas = {v for r in results for k, v in comps(r).items() if k.startswith(("locality", "sublocality", "administrative", "neighborhood", "country"))}
+    landmark = ""
+    for r in results:  # nearest named place that is not a road or an area
+        poi = next((c["long_name"] for c in r.get("address_components", [])
+                    if set(c.get("types", [])) & {"point_of_interest", "establishment"}), "")
+        nm = (r.get("name") or poi or first_part(r)).strip()
+        if nm and nm != road and nm not in areas and not _STREET.search(nm) and not _SKIP.match(nm) \
+                and (r is not street_r):
+            landmark = nm
+            break
     place = _join(road, area, town)
-    if not place and results:  # provider gave only a full address line: keep its first 3 parts
+    if not place and results:
         place = ", ".join([x.strip() for x in (results[0].get("formatted_address") or "").split(",")
                            if x.strip() and not _SKIP.match(x.strip())][:3])
-    return f"near {landmark}, {place}" if landmark and landmark != road and landmark not in place else place
+    return f"near {landmark}, {place}" if landmark and landmark not in place else place
 
 
 def _log_reply(provider: str, results: list):
@@ -281,19 +305,19 @@ def place_name(lat: float, lon: float, dev: str | None = None) -> str | None:
         return None
     google = _provider() in ("google", "ola")  # paid-tier providers: daily cap, no 1-per-second rule
     if dev:  # van hardly moved: keep its last name, no new lookup
-        last = store.get(f"geo4:last:{dev}")
+        last = store.get(f"geo5:last:{dev}")
         if last and _km(last, {"lat": lat, "lon": lon}) * 1000 < (60 if google else 25):
             return last["name"] or None
     key = _geo_key(lat, lon)
     hit = store.get(key)
     if hit is None:
         if not google and store.get("geo:busy"):  # OpenStreetMap: max one lookup per second
-            return (store.get(f"geo4:last:{dev}") or {}).get("name") if dev else None
+            return (store.get(f"geo5:last:{dev}") or {}).get("name") if dev else None
         day = f"geo:count:{time.strftime('%Y-%m-%d')}"
         used = store.get(day) or 0
         cap = int(os.getenv("GEO_DAILY_MAX", "2500" if _provider() == "ola" else "300"))
         if google and used >= cap:
-            return (store.get(f"geo4:last:{dev}") or {}).get("name") if dev else None
+            return (store.get(f"geo5:last:{dev}") or {}).get("name") if dev else None
         if not google:
             store.set("geo:busy", 1, ttl=2)
         try:
@@ -305,7 +329,7 @@ def place_name(lat: float, lon: float, dev: str | None = None) -> str | None:
             store.set(key, "", ttl=600)
             hit = ""
     if dev:
-        store.set(f"geo4:last:{dev}", {"lat": lat, "lon": lon, "name": hit}, ttl=86400)
+        store.set(f"geo5:last:{dev}", {"lat": lat, "lon": lon, "name": hit}, ttl=86400)
     return hit or None
 
 
@@ -422,11 +446,25 @@ async def receive(key: str, request: Request):
         return {"ok": True}
     try:
         p = parse(fields, body)
-    except ValueError as e:
-        note_attempt(dev_hint, False, "no location in the message (GPS off or no fix yet)")
-        print(f"[van] unreadable: type={request.headers.get('content-type', '')[:60]} "
-              f"query={sorted(request.query_params.keys())} body={raw[:200]!r}")
-        raise HTTPException(400, str(e))
+    except ValueError:
+        # Heartbeat with no location (phone on, no GPS fix) or a message we can't read. Always answer 200:
+        # an error makes Traccar resend the SAME message forever, and every newer location waits behind it.
+        import school
+        dev = school.devkey(dev_hint)
+        hb_ts = _ts(fields.get("timestamp"))
+        if dev and dev != "unknown" and time.time() - hb_ts < OLD_POINT:
+            batt = _num(fields.get("batt"))
+            alive = store.get("van:alive", {}) or {}
+            alive[dev] = {"ts": hb_ts, "battery": None if batt is None else round(batt),
+                          "charging": str(fields.get("charge", "")).lower() == "true"}
+            store.set("van:alive", alive)
+            note_attempt(dev, True, f"phone on - waiting for GPS signal (battery {fields.get('batt', '?')}%)")
+        else:
+            note_attempt(dev or "unknown", True, "old saved message without location - cleared")
+            if not fields.get("id"):
+                print(f"[van] unreadable: type={request.headers.get('content-type', '')[:60]} "
+                      f"query={sorted(request.query_params.keys())} body={raw[:200]!r}")
+        return {"ok": True}
     import school
     known = {r.get("device_id") for r in school.routes() if r.get("device_id")}
     latest = store.get("van:latest", {}) or {}

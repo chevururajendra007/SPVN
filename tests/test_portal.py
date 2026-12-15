@@ -642,6 +642,20 @@ def test_van_place_name_and_nearest_stop(client, monkeypatch):
                          {"name": "Third Street", "formatted_address": "Third Street, NCR Nagar, Kota",
                           "address_components": []}]
     assert van._format_google(ola_locality_only) == "Third Street, NCR Nagar, Kota"
+    # real Ola reply for NCR Nagar, Kota (15 Dec 2026): nearest POI first, then the road
+    C = lambda sub: [{"long_name": "India", "types": ["country"]}, {"long_name": "Kota", "types": ["administrative_area_level_3"]},
+                     {"long_name": "Kota", "types": ["locality"]}, {"long_name": sub, "types": ["sublocality"]}]
+    real = [{"name": "SBI ATM", "formatted_address": "SBI ATM, Village Mandal, Vidyanagar, Kota, Andhra Pradesh, 524411, India",
+             "address_components": C("Thurpukandriga")},
+            {"name": "NCR Nagar Rd", "formatted_address": "NCR Nagar Rd, Kota, Andhra Pradesh, 524413, India",
+             "address_components": C("NCR Nagar")},
+            {"name": "Children's Hospital", "formatted_address": "Children's Hospital, NCR Nagar Rd, Kota, Andhra Pradesh, 524413, India",
+             "address_components": C("NCR Nagar")}]
+    assert van._format_google(real) == "near SBI ATM, NCR Nagar Rd, Kota"
+    only_area = [{"name": "Kota", "formatted_address": "Kota, Andhra Pradesh, 524413, India", "address_components": C("Thurpukandriga")},
+                 {"name": "Shine Dental Clinic", "formatted_address": "Shine Dental Clinic, Kota Byp Rd, Kota, Andhra Pradesh, 524413, India",
+                  "address_components": C("Thurpukandriga")}]
+    assert van._format_google(only_area) == "near Shine Dental Clinic, Thurpukandriga, Kota"
     st = van.nearest_stop({"lat": 14.0391, "lon": 79.9712},
                           [{"name": "Far", "lat": 14.20, "lon": 79.90}, {"name": "NCR Nagar", "lat": 14.0400, "lon": 79.9712}])
     assert st["name"] == "NCR Nagar" and 50 < st["m"] < 150
@@ -674,3 +688,19 @@ def test_rough_position_keeps_gps_point_but_phone_stays_live():
     van.save_point({"id": "gps-b", "lat": 14.05, "lon": 79.99, "ts": now, "kmh": 0, "acc": 432})
     pos = van._pos(store.get("van:latest")["gps-b"], now, "gps-b")
     assert pos["rough"] and pos["acc"] == 432
+
+
+def test_heartbeat_without_location_is_accepted_so_the_phone_queue_moves(client):
+    import time as _t
+    form = {"Content-Type": "application/x-www-form-urlencoded; charset=UTF-8"}
+    # weeks-old saved heartbeat (real Traccar body): must be 200, or Traccar resends it forever
+    r = client.post("/api/van/loc/vankey", content=b"id=kota+route+1&timestamp=1795835019&batt=7&charge=true", headers=form)
+    assert r.status_code == 200
+    # fresh heartbeat: phone on, no GPS fix yet -> shown on the route card
+    r = client.post("/api/van/loc/vankey", content=f"id=Hb+Phone&timestamp={int(_t.time())}&batt=15&charge=false".encode(), headers=form)
+    assert r.status_code == 200
+    h, _ = login(client, PRINCIPAL, "principal")
+    rid = next(r["id"] for r in client.get("/api/portal/routes", headers=h).json()["routes"] if not r["id"].startswith("dev-"))
+    client.post(f"/api/portal/routes/{rid}", headers=h, json={"device_id": "hb phone"})
+    card = next(r for r in client.get("/api/portal/routes", headers=h).json()["routes"] if r["id"] == rid)
+    assert card["phone_on"]["battery"] == 15 and card["phone_on"]["charging"] is False
