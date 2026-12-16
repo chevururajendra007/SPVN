@@ -83,6 +83,13 @@ button{cursor:pointer;border:0;background:none}
 .tabs::-webkit-scrollbar{display:none}
 .tabs button{flex:none;padding:9px 12px 10px;font-size:.88rem;font-weight:600;color:var(--muted);white-space:nowrap;border-bottom:3px solid transparent}
 .tabs button.on{color:var(--ink-800);border-bottom-color:var(--turmeric)}
+.tabs .menu{position:sticky;left:-10px;background:#fff;color:var(--ink-800);border-right:1px solid var(--line);padding-left:4px;z-index:1}
+@media(min-width:900px){.tabs{flex-wrap:wrap}.tabs .menu{display:none}}
+.allmenu{position:fixed;inset:0;background:rgba(20,26,92,.45);z-index:90;display:flex;align-items:flex-start;justify-content:center;padding:70px 14px}
+.allmenu .box{background:#fff;border-radius:18px;padding:16px;width:100%;max-width:520px;max-height:80vh;overflow:auto}
+.allmenu .grid{display:grid;grid-template-columns:repeat(2,1fr);gap:8px;margin-top:10px}
+.allmenu .grid button{border:1.5px solid var(--line);border-radius:12px;padding:12px 10px;text-align:left;font-weight:600;color:var(--ink-800);background:#fff}
+.allmenu .grid button.on{border-color:var(--turmeric);background:var(--turmeric-50)}
 #view{flex:1;overflow-y:auto;padding:18px 16px 32px}
 .banner{border-radius:12px;padding:10px 12px;font-size:.88rem;margin-bottom:12px;border-left:4px solid currentColor}
 .banner.warn{background:var(--warn-bg);color:var(--warn)}.banner.bad{background:var(--bad-bg);color:var(--bad)}.banner.ok{background:var(--good-bg);color:var(--good)}
@@ -284,10 +291,10 @@ const TABS={
   driver:[['trip','🚐 Trip · ట్రిప్']],
   parent:[['home','🏠 My children'],['van','🚐 Van'],['ask','💬 Ask SPV']],
   teacher:[['attendance','✅ Attendance'],['homework','📚 Homework'],['lessons','📷 Lesson scan'],['practicals','🧪 Practicals'],['students','🔎 My class'],['circulars','📄 Circulars'],['messages','💬 WhatsApp'],['routes','🚐 Bus routes'],['ask','🤖 Ask SPV']],
-  superadmin:[['dash','📊 Dashboard'],['trip','🚐 Trip mode'],['fees','💰 Fees'],['db','🗂️ Students'],['upload','⬆️ Upload data'],['team','🔑 Roles & data'],['desk','📅 Front desk'],['site','🌐 Website'],['search','🔎 Search'],['routes','🚐 Bus routes'],['vans','🪪 Vans & drivers'],['practicals','🧪 Practicals'],['lessons','📷 Lesson scan'],['circulars','📄 Circulars'],['updates','📢 Parent updates'],['attendance','✅ Attendance'],['messages','💬 WhatsApp'],['ask','🤖 Ask SPV']],
-  principal:[['dash','📊 Dashboard'],['trip','🚐 Trip mode'],['fees','💰 Fees'],['db','🗂️ Students'],['upload','⬆️ Upload data'],['desk','📅 Front desk'],['search','🔎 Search'],['routes','🚐 Bus routes'],['vans','🪪 Vans & drivers'],['practicals','🧪 Practicals'],['lessons','📷 Lesson scan'],['circulars','📄 Circulars'],['updates','📢 Parent updates'],['attendance','✅ Attendance'],['team','👥 Team'],['ask','🤖 Ask SPV']],
-  correspondent:[['dash','📊 Dashboard'],['trip','🚐 Trip mode'],['fees','💰 Fees'],['db','🗂️ Students'],['upload','⬆️ Upload data'],['desk','📅 Front desk'],['search','🔎 Search'],['routes','🚐 Bus routes'],['vans','🪪 Vans & drivers'],['practicals','🧪 Practicals'],['lessons','📷 Lesson scan'],['circulars','📄 Circulars'],['updates','📢 Parent updates'],['attendance','✅ Attendance'],['team','👥 Team'],['ask','🤖 Ask SPV']],
-  admin:[['fees','💰 Fee entry'],['db','🗂️ Students'],['upload','⬆️ Upload data'],['updates','📢 Parent updates'],['dash','📊 Dashboard'],['desk','📅 Front desk'],['site','🌐 Website'],['search','🔎 Search'],['messages','💬 WhatsApp'],['routes','🚐 Bus routes'],['vans','🪪 Vans & drivers'],['circulars','📄 Circulars'],['team','👥 Team'],['ask','🤖 Ask SPV']]
+  superadmin:[['dash','📊 Dashboard'],['fees','💰 Fees'],['db','🗂️ Students'],['routes','🚐 Bus routes'],['vans','🪪 Vans & drivers'],['trip','🚐 Trip mode'],['desk','📅 Front desk'],['upload','⬆️ Upload data'],['site','🌐 Website'],['team','🔑 Roles & data'],['search','🔎 Search'],['practicals','🧪 Practicals'],['lessons','📷 Lesson scan'],['circulars','📄 Circulars'],['updates','📢 Parent updates'],['attendance','✅ Attendance'],['messages','💬 WhatsApp'],['ask','🤖 Ask SPV']],
+  principal:[['dash','📊 Dashboard'],['fees','💰 Fees'],['db','🗂️ Students'],['routes','🚐 Bus routes'],['vans','🪪 Vans & drivers'],['trip','🚐 Trip mode'],['desk','📅 Front desk'],['upload','⬆️ Upload data'],['team','👥 Team'],['search','🔎 Search'],['practicals','🧪 Practicals'],['lessons','📷 Lesson scan'],['circulars','📄 Circulars'],['updates','📢 Parent updates'],['attendance','✅ Attendance'],['ask','🤖 Ask SPV']],
+  correspondent:[['dash','📊 Dashboard'],['fees','💰 Fees'],['db','🗂️ Students'],['routes','🚐 Bus routes'],['vans','🪪 Vans & drivers'],['trip','🚐 Trip mode'],['desk','📅 Front desk'],['upload','⬆️ Upload data'],['team','👥 Team'],['search','🔎 Search'],['practicals','🧪 Practicals'],['lessons','📷 Lesson scan'],['circulars','📄 Circulars'],['updates','📢 Parent updates'],['attendance','✅ Attendance'],['ask','🤖 Ask SPV']],
+  admin:[['fees','💰 Fee entry'],['db','🗂️ Students'],['routes','🚐 Bus routes'],['vans','🪪 Vans & drivers'],['dash','📊 Dashboard'],['desk','📅 Front desk'],['upload','⬆️ Upload data'],['updates','📢 Parent updates'],['site','🌐 Website'],['search','🔎 Search'],['messages','💬 WhatsApp'],['circulars','📄 Circulars'],['team','👥 Team'],['ask','🤖 Ask SPV']]
 };
 let S={token:ls.get('spv-token'),role:ls.get('spv-role'),phone:null,me:null,tab:null,chat:[],timer:null};
 let map=null,layer=null;
@@ -418,10 +425,16 @@ async function enter(role){
     correspondent:['/api/portal/dashboard','/api/portal/routes','/api/portal/vans','/api/portal/students'],admin:['/api/portal/dashboard','/api/portal/students','/api/portal/vans','/api/portal/routes']};
   setTimeout(()=>prefetch(PF[S.role]||[]),300);
   if(VAN){$('tabs').innerHTML='';$('tabs').classList.add('hidden');if(ls.get('spv-trip'))tripResume();return show('trip')}
-  $('tabs').innerHTML='';TABS[S.role].forEach(([k,l])=>{const b=document.createElement('button');b.textContent=l;b.dataset.t=k;b.onclick=()=>show(k);$('tabs').appendChild(b)});
+  $('tabs').innerHTML='';
+  if(TABS[S.role].length>4){const m=document.createElement('button');m.className='menu';m.textContent='☰ All';m.title='All sections';m.onclick=allMenu;$('tabs').appendChild(m)}
+  TABS[S.role].forEach(([k,l])=>{const b=document.createElement('button');b.textContent=l;b.dataset.t=k;b.onclick=()=>show(k);$('tabs').appendChild(b)});
   if(['driver','superadmin','principal','correspondent'].includes(S.role)&&ls.get('spv-trip')){tripResume();if(TABS[S.role].some(x=>x[0]==='trip'))return show('trip')}
   show(TABS[S.role][0][0]);
 }
+function allMenu(){const o=document.createElement('div');o.className='allmenu';
+  o.innerHTML=`<div class="box"><div class="inline" style="justify-content:space-between"><b style="font-family:var(--head);font-size:1.2rem">All sections</b><button class="btn btn-line btn-sm" data-x>Close</button></div>
+    <div class="grid">${TABS[S.role].map(([k,l])=>`<button data-go="${k}" class="${k===S.tab?'on':''}">${l}</button>`).join('')}</div></div>`;
+  o.onclick=e=>{const g=e.target.closest('[data-go]');if(g){o.remove();show(g.dataset.go)}else if(e.target===o||e.target.closest('[data-x]'))o.remove()};document.body.appendChild(o)}
 function show(t){S.tab=t;clearInterval(S.timer);map=null;
   document.querySelectorAll('#tabs button').forEach(b=>b.classList.toggle('on',b.dataset.t===t));
   const v=$('view');v.scrollTop=0;v.innerHTML='<p class="muted">Loading…</p>';
@@ -634,6 +647,7 @@ async vans(v){const d=await api('/api/portal/vans');S.vans=d;
       ${r.seats&&r.students>r.seats?`<div class="banner bad">More students (${r.students}) than seats (${r.seats}).</div>`:''}
       <button class="btn btn-line btn-sm" data-ved="${esc(r.id)}">✏️ Edit</button></div>`).join('')}`;
   $('vadd').onclick=()=>vanForm(null);
+  if(S.newVan){S.newVan=0;vanForm(null)}
   v.querySelectorAll('[data-ved]').forEach(b=>b.onclick=()=>vanForm(d.vans.find(x=>x.id===b.dataset.ved)));
 },
 
@@ -781,7 +795,7 @@ async dash(v){
       ${p&&p.place?`<div style="margin-top:4px;font-weight:600">📍 ${esc(p.place)}</div>`:''}
       <div class="muted" style="margin-top:4px">${p?esc(p.state_text)+(p.battery!=null?' · 🔋'+p.battery+'%':''):'No GPS yet'}</div>
       <div class="muted">${String(x.id).startsWith('dev-')?'<span class="chip warn">not linked</span>':`${x.students} students · ${(x.stops||[]).length} stops`}</div></div>`}).join('')||'<p class="muted">No routes yet.</p>'}</div>
-    <button class="btn btn-line btn-sm" style="margin-top:10px" onclick="show('routes')">Open live map & bus stops</button>`;
+    <div class="inline" style="margin-top:10px"><button class="btn btn-line btn-sm" onclick="show('routes')">Open live map & bus stops</button><button class="btn btn-line btn-sm" onclick="show('vans')">🪪 Vans & drivers</button><button class="btn btn-gold btn-sm" onclick="S.newVan=1;show('vans')">+ Add van / driver</button></div>`;
 },
 async fees(v){
   const d=await api('/api/portal/dashboard'),f=d.fees,c=f.collection,role=S.role;
@@ -878,7 +892,7 @@ async messages(v){
 },
 async routes(v){
   const canEdit=APPROVERS.includes(S.role),canStops=EDITORS.includes(S.role),parent=S.role==='parent';
-  v.innerHTML=`<h2 class="h">${parent?'School van':'Bus routes · live'}</h2><div id="map"></div><div id="stopEd"></div><div id="rl"><p class="muted">Loading…</p></div>`;
+  v.innerHTML=`<h2 class="h">${parent?'School van':'Bus routes · live'}</h2>${EDITORS.includes(S.role)?`<div class="inline" style="margin-bottom:10px"><button class="btn btn-gold btn-sm" onclick="show('vans')">🪪 Vans & drivers</button><button class="btn btn-line btn-sm" onclick="S.newVan=1;show('vans')">+ Add van / driver</button></div>`:''}<div id="map"></div><div id="stopEd"></div><div id="rl"><p class="muted">Loading…</p></div>`;
   let mine={};if(parent){try{(await api('/api/portal/parent')).children.forEach(k=>{if(k.my_stop&&k.route)(mine[k.route]=mine[k.route]||[]).push({stop:k.my_stop,name:k.name})})}catch{}}
   await loadLeaflet();let stopLayer=null;
   if(window.L){map=L.map('map').setView([14.0436,79.9806],13);layer=L.layerGroup().addTo(map);stopLayer=L.layerGroup().addTo(map);
