@@ -26,7 +26,7 @@ import urllib.parse
 from pathlib import Path
 
 PREFIX = "spv:"
-_lock = threading.Lock()
+_lock = threading.RLock()
 
 
 class StorageError(RuntimeError):
@@ -138,6 +138,8 @@ def _pg_conn():
             ssl_context=_ssl_context(u), timeout=15, application_name="spv-portal")
         _pg.run("""CREATE TABLE IF NOT EXISTS spv_kv (
                      k TEXT PRIMARY KEY, v JSONB NOT NULL, updated_at TIMESTAMPTZ NOT NULL DEFAULT now())""")
+        _pg.run("""CREATE TABLE IF NOT EXISTS spv_ctr (
+                     k TEXT PRIMARY KEY, n BIGINT NOT NULL, exp TIMESTAMPTZ NOT NULL)""")
     return _pg
 
 
@@ -343,11 +345,79 @@ def delete(key: str):
 
 
 def push(key: str, item, cap: int = 500):
-    """Prepend to a list document, keeping the newest `cap` items."""
-    items = get(key, []) or []
-    items.insert(0, item)
-    set(key, items[:cap])
+    """Prepend to a list document, keeping the newest `cap` items (locked: parallel pushes never lose items)."""
+    update(key, lambda items: ([item] + (items or []))[:cap], [])
     return item
+
+
+# ---------------------------------------------------------------- safe concurrent writes
+def update(key: str, fn, default=None):
+    """Read-change-write one document under a lock, so two people saving at the same moment can't overwrite
+    each other. `fn(current)` gets a private copy and returns the new value; if it raises, nothing changes.
+    Returns the new value."""
+    import copy as _copy
+    ensure_ready()
+    k = PREFIX + key
+
+    def compute(raw):
+        cur = _unwrap(_open(k, raw)) if raw is not None else None
+        return fn(_copy.deepcopy(default if cur is None else cur))
+
+    if backend() == "postgres":
+        t0 = time.perf_counter()
+        with _pg_lock:
+            conn = _pg_conn()
+            try:
+                conn.run("BEGIN")
+                conn.run("SELECT pg_advisory_xact_lock(hashtext(:k))", k=k)  # works even if the row is new
+                rows = conn.run("SELECT v FROM spv_kv WHERE k = :k", k=k)
+                new = compute(rows[0][0] if rows else None)
+                conn.run("""INSERT INTO spv_kv (k, v, updated_at) VALUES (:k, CAST(:v AS JSONB), now())
+                            ON CONFLICT (k) DO UPDATE SET v = EXCLUDED.v, updated_at = now()""",
+                         k=k, v=json.dumps(_seal(k, new), ensure_ascii=False))
+                conn.run("COMMIT")
+            except BaseException:
+                try:
+                    conn.run("ROLLBACK")
+                except Exception:
+                    global _pg
+                    _pg = None
+                raise
+            finally:
+                t = _TIMING.get() if _TIMING else None
+                if t is not None:
+                    t[0] += 4
+                    t[1] += (time.perf_counter() - t0) * 1000
+    else:
+        with _lock:
+            d = _fload()
+            new = compute(d.get(k))
+            d[k] = _seal(k, new)
+            _fsave(d)
+    _cache_put(key, new)
+    return new
+
+
+def incr(key: str, ttl: int) -> int:
+    """Atomic counter that resets after `ttl` seconds (rate limits, failed-login counts). Keys are hashed."""
+    import hashlib
+    k = hashlib.sha256((PREFIX + key).encode()).hexdigest()
+    if backend() == "postgres":
+        ensure_ready()
+        rows = _pg_run("""INSERT INTO spv_ctr (k, n, exp) VALUES (:k, 1, now() + make_interval(secs => :t))
+                          ON CONFLICT (k) DO UPDATE SET
+                            n = CASE WHEN spv_ctr.exp < now() THEN 1 ELSE spv_ctr.n + 1 END,
+                            exp = CASE WHEN spv_ctr.exp < now() THEN EXCLUDED.exp ELSE spv_ctr.exp END
+                          RETURNING n""", k=k, t=int(ttl))
+        return int(rows[0][0])
+    with _lock:
+        d = _fload()
+        c = d.get("ctr:" + k)
+        now = time.time()
+        n = 1 if not c or c["exp"] < now else c["n"] + 1
+        d["ctr:" + k] = {"n": n, "exp": c["exp"] if c and c["exp"] >= now else now + ttl}
+        _fsave(d)
+        return n
 
 
 def encrypt_existing() -> int:

@@ -121,8 +121,10 @@ def send_otp(phone) -> dict:
     old = store.get(f"otp:{phone}")
     if old and time.time() - old["sent"] < 30:
         raise AuthError("Please wait 30 seconds before asking for a new OTP", 429)
+    if store.incr(f"otpsend:{phone}", 3600) > int(os.getenv("OTP_SENDS_PER_HOUR", "6")):
+        raise AuthError("Too many OTP requests for this number. Please try again after an hour.", 429)
     code = f"{secrets.randbelow(1_000_000):06d}"
-    store.set(f"otp:{phone}", {"h": _otp_hash(phone, code), "sent": time.time(), "tries": 0}, ttl=300)
+    store.set(f"otp:{phone}", {"h": _otp_hash(phone, code), "sent": time.time(), "tries": 0, "n": secrets.token_hex(6)}, ttl=300)
     sent = notify.send_otp(phone, code)
     out = {"ok": True, "channel": sent}
     if dev_mode():
@@ -133,17 +135,26 @@ def send_otp(phone) -> dict:
     return out
 
 
+def _lim(name, default):
+    return int(os.getenv(name, default))
+
+
 def verify_otp(phone, code) -> dict:
     phone = norm_phone(phone)
+    # Count the attempt atomically BEFORE checking the code, so many guesses sent at once are all counted.
+    ip = (REQUEST.get() or {}).get("ip", "")
+    if ip and store.incr(f"otpip:{ip}", 3600) > _lim("OTP_TRIES_PER_IP_HOUR", 40):
+        raise AuthError("Too many tries from this network. Please try again after an hour.", 429)
+    if store.incr(f"otpverify:{phone}", 3600) > _lim("OTP_TRIES_PER_PHONE_HOUR", 10):
+        store.delete(f"otp:{phone}")
+        raise AuthError("Too many tries for this number. Please try again after an hour.", 429)
     rec = store.get(f"otp:{phone}")
     if not rec:
         raise AuthError("OTP expired. Please ask for a new one.", 400)
-    if rec["tries"] >= 5:
+    if store.incr(f"otptry:{phone}:{rec.get('n') or int(rec['sent'])}", 600) > 5:
         store.delete(f"otp:{phone}")
         raise AuthError("Too many wrong tries. Please ask for a new OTP.", 429)
     if not hmac.compare_digest(rec["h"], _otp_hash(phone, re.sub(r"\D", "", str(code)))):
-        rec["tries"] += 1
-        store.set(f"otp:{phone}", rec, ttl=300)
         raise AuthError("Wrong OTP. Please check and try again.", 400)
     store.delete(f"otp:{phone}")
     roles = roles_for(phone)

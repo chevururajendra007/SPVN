@@ -61,8 +61,18 @@ def _ensure_seed():
 
 
 def load_data(seed: dict, by: str, history_days: int = 0):
-    """Replace students/staff/routes with seed or imported data."""
+    """Replace students/staff/routes with seed or imported data. An import keeps what the file can't carry:
+    each student's payment history, the bus-stop map pins and the van details; a backup is saved first."""
     students_ = seed.get("students", [])
+    if by != "seed":
+        old_s = {x["id"]: x for x in (store.get("students") or [])}
+        store.set(f"backup:import:{int(time.time())}", {"students": list(old_s.values()),
+                  "routes": store.get("routes") or [], "staff_roles": store.get("staff_roles") or []}, ttl=90 * 86400)
+        for x in students_:
+            o = old_s.get(x["id"])
+            if o and o.get("payments") and not x.get("payments"):
+                x["payments"] = o["payments"]
+                x["fee_paid"] = max(int(x.get("fee_paid") or 0), int(o.get("fee_paid") or 0))
     store.set("students", students_)
     team_ = [{"phone": str(t["phone"]), "name": t["name"], "role": t.get("role", "teacher"),
               "class": t.get("class")} for t in seed.get("staff", [])]
@@ -70,9 +80,21 @@ def load_data(seed: dict, by: str, history_days: int = 0):
     store.set("staff_roles", keep + team_)
     if seed.get("routes"):
         old = {r["id"]: r for r in (store.get("routes") or [])}
-        for r in seed["routes"]:  # keep device ids already set in the app
-            if old.get(r["id"], {}).get("device_id") and not r.get("device_id"):
-                r["device_id"] = old[r["id"]]["device_id"]
+        for r in seed["routes"]:  # keep what was set in the app: phone, van details, stop map pins
+            o = old.get(r["id"]) or {}
+            for k, v in o.items():
+                if k not in ("id", "name", "stops") and v not in (None, "") and not r.get(k):
+                    r[k] = v
+            pins = {str(st.get("name", "")).strip().lower(): st for st in o.get("stops", []) if isinstance(st, dict)}
+            for st in r.get("stops", []):
+                if not isinstance(st, dict):
+                    continue
+                po = pins.get(str(st.get("name", "")).strip().lower())
+                if po:
+                    st["id"] = po.get("id", st.get("id"))
+                    for k in ("lat", "lon"):
+                        if po.get(k) is not None and st.get(k) is None:
+                            st[k] = po[k]
         store.set("routes", seed["routes"])
     if seed.get("circulars") and not store.get("circulars"):
         store.set("circulars", seed["circulars"])
@@ -135,11 +157,12 @@ def add_member(phone, name, role, cls=None, by=""):
     t = [m for m in team() if not (m["phone"] == phone and m["role"] == role)]
     t.append({"phone": phone, "name": name.strip() or role.title(), "role": role,
               "class": int(cls) if role == "teacher" else None})
-    store.set("staff_roles", t)
+    store.update("staff_roles", lambda cur: [m for m in cur if not (m["phone"] == phone and m["role"] == role)]
+                 + [t[-1]], [])
 
 
 def remove_member(phone, role):
-    store.set("staff_roles", [m for m in team() if not (m["phone"] == phone and m["role"] == role)])
+    store.update("staff_roles", lambda cur: [m for m in cur if not (m["phone"] == phone and m["role"] == role)], [])
 
 
 # ---------------------------------------------------------------- fees (pure rules first)
@@ -191,15 +214,19 @@ def record_payment(sid, amount, by, mode="Cash", ref="", entered_by=None, on=Non
     amount = int(amount)
     if amount <= 0:
         raise ValueError("Amount must be more than 0")
-    studs = students()
-    s = next((x for x in studs if x["id"] == sid), None)
-    if not s:
-        raise ValueError("Student not found")
-    s["fee_paid"] = min(int(s["fee_total"]), int(s["fee_paid"]) + amount)
-    s.setdefault("payments", []).append({"date": on or today(), "amount": amount, "mode": mode, "ref": ref,
-                                         "entered_by": entered_by or by, "approved_by": by})
-    store.set("students", studs)
-    return s
+    out = {}
+
+    def change(studs):
+        s = next((x for x in studs if x["id"] == sid), None)
+        if not s:
+            raise ValueError("Student not found")
+        s["fee_paid"] = min(int(s["fee_total"]), int(s["fee_paid"]) + amount)
+        s.setdefault("payments", []).append({"date": on or today(), "amount": amount, "mode": mode, "ref": ref,
+                                             "entered_by": entered_by or by, "approved_by": by})
+        out["s"] = s
+        return studs
+    store.update("students", change, [])
+    return out["s"]
 
 
 def fee_entries(status: str | None = None) -> list[dict]:
@@ -216,8 +243,11 @@ def submit_fee_entry(sid, amount, mode, ref, by_phone, by_name, approve_now=Fals
     amount = int(amount)
     if amount <= 0:
         raise ValueError("Amount must be more than 0")
-    if amount > balance(s):
-        raise ValueError(f"Amount is more than the pending balance (Rs.{balance(s):,})")
+    waiting = sum(int(e["amount"]) for e in fee_entries("pending") if e["student"] == sid)
+    if amount > balance(s) - waiting:
+        left = max(0, balance(s) - waiting)
+        raise ValueError(f"Amount is more than the pending balance (Rs.{left:,}"
+                         + (f" after Rs.{waiting:,} already waiting for approval)" if waiting else ")"))
     if mode not in PAY_MODES:
         raise ValueError("Choose Cash, UPI, Bank or Cheque")
     e = {"id": f"f{int(time.time() * 1000)}", "student": sid, "name": s["name"], "class": s["class"],
@@ -230,17 +260,32 @@ def submit_fee_entry(sid, amount, mode, ref, by_phone, by_name, approve_now=Fals
 
 
 def decide_fee_entry(eid, approve: bool, by_phone, by_name, reason="") -> dict:
-    items = store.get("fee_entries", []) or []
-    e = next((x for x in items if x["id"] == eid), None)
-    if not e:
-        raise ValueError("Entry not found")
-    if e["status"] != "pending":
-        raise ValueError(f"Already {e['status']}")
+    """Claim the entry under a lock first, so two people approving at once can't both add the payment."""
+    got = {}
+
+    def claim(items):
+        e = next((x for x in items if x["id"] == eid), None)
+        if not e:
+            raise ValueError("Entry not found")
+        if e["status"] != "pending":
+            raise ValueError(f"Already {e['status']}")
+        e.update(status="approved" if approve else "rejected", decided_by=by_name, decided_phone=by_phone,
+                 decided_at=int(time.time()), reason=(reason or "").strip()[:200])
+        got["e"] = e
+        return items
+    store.update("fee_entries", claim, [])
+    e = got["e"]
     if approve:
-        record_payment(e["student"], e["amount"], by_phone, e["mode"], e["ref"], entered_by=e["by"], on=e["date"])
-    e.update(status="approved" if approve else "rejected", decided_by=by_name, decided_phone=by_phone,
-             decided_at=int(time.time()), reason=(reason or "").strip()[:200])
-    store.set("fee_entries", items)
+        try:
+            record_payment(e["student"], e["amount"], by_phone, e["mode"], e["ref"], entered_by=e["by"], on=e["date"])
+        except Exception:
+            def undo(items):  # put it back to pending so it can be tried again
+                for x in items:
+                    if x["id"] == eid:
+                        x["status"] = "pending"
+                return items
+            store.update("fee_entries", undo, [])
+            raise
     return e
 
 
@@ -623,8 +668,7 @@ def add_van(f: dict, by: str = "") -> dict:
 def delete_van(rid: str, by: str = "") -> None:
     if any(s.get("route") == rid for s in students()):
         raise ValueError("Students still use this route. Move them to another route first (Students tab).")
-    rs = [x for x in routes() if x["id"] != rid]
-    store.set("routes", rs)
+    store.update("routes", lambda rs: [x for x in rs if x["id"] != rid], [])
     store.push("van_log", {"at": int(time.time()), "by": by, "act": "van_delete", "route": rid, "fields": []}, cap=1000)
 
 
@@ -684,40 +728,46 @@ def _log_change(sid, by, before, after):
 
 
 def update_student(sid, fields: dict, by: str, can_fees: bool) -> dict:
-    studs = students()
-    i = next((n for n, x in enumerate(studs) if x["id"] == sid), None)
-    if i is None:
-        raise ValueError("Student not found")
-    new = _clean_student(fields, studs[i], can_fees)
-    _log_change(sid, by, studs[i], new)
-    studs[i] = new
-    store.set("students", studs)
-    return new
+    out = {}
+
+    def change(studs):
+        i = next((n for n, x in enumerate(studs) if x["id"] == sid), None)
+        if i is None:
+            raise ValueError("Student not found")
+        new = _clean_student(fields, studs[i], can_fees)
+        out.update(old=studs[i], new=new)
+        studs[i] = new
+        return studs
+    store.update("students", change, [])
+    _log_change(sid, by, out["old"], out["new"])
+    return out["new"]
 
 
 def add_student(fields: dict, by: str, can_fees: bool) -> dict:
-    studs = students()
     sid = str(fields.get("id") or "").strip().upper()
     if not sid:
         raise ValueError("Admission number is needed")
-    if any(x["id"] == sid for x in studs):
-        raise ValueError("This admission number already exists")
     base = {"id": sid, "sno": 0, "name": "", "class": fields.get("class", 1), "section": "A", "gender": "",
             "parent": "", "phone": "", "route": "Own", "stop": "", "area": "", "marks": {},
             "fee_total": 0, "fee_paid": 0}
     new = _clean_student(fields | {"fee_total": fields.get("fee_total") if can_fees else None}, base, can_fees)
-    new["sno"] = 1 + max([x.get("sno", 0) for x in studs if int(x["class"]) == new["class"]] + [0])
-    studs.append(new)
-    store.set("students", studs)
+
+    def change(studs):
+        if any(x["id"] == sid for x in studs):
+            raise ValueError("This admission number already exists")
+        new["sno"] = 1 + max([x.get("sno", 0) for x in studs if int(x["class"]) == new["class"]] + [0])
+        return studs + [new]
+    store.update("students", change, [])
     _log_change(sid, by, {}, new)
     return new
 
 
 def delete_student(sid, by: str):
-    studs = students()
-    if not any(x["id"] == sid for x in studs):
-        raise ValueError("Student not found")
-    store.set("students", [x for x in studs if x["id"] != sid])
+    def change(studs):
+        if not any(x["id"] == sid for x in studs):
+            raise ValueError("Student not found")
+        return [x for x in studs if x["id"] != sid]
+    store.update("students", change, [])
     store.push("student_log", {"at": int(time.time()), "by": by, "student": sid, "changes": {"deleted": [sid, None]}}, cap=3000)
 
 

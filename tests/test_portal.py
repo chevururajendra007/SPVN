@@ -49,7 +49,7 @@ def client(tmp_path_factory):
         "SPV_STORE_FILE": str(tmp_path_factory.mktemp("db") / "store.json"),
         "OTP_DEV_MODE": "true", "JWT_SECRET": "test-secret", "PRINCIPAL_PHONES": PRINCIPAL,
         "SUPERADMIN_PHONES": PRINCIPAL, "ADMIN_PHONES": DUAL_PHONE, "CORRESPONDENT_PHONES": PRINCIPAL, "VAN_KEY": "vankey", "CRON_SECRET": "cron",
-        "LLM_PROVIDER": "offline", "ADMIN_PASSKEY": "false", "GEOCODE": "off", "DATA_KEY": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8",
+        "LLM_PROVIDER": "offline", "ADMIN_PASSKEY": "false", "GEOCODE": "off", "OTP_SENDS_PER_HOUR": "100000", "OTP_TRIES_PER_PHONE_HOUR": "100000", "OTP_TRIES_PER_IP_HOUR": "100000", "DATA_KEY": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8",
         "SEED_DATA": base64.b64encode(gzip.compress(Path(SEED).read_bytes())).decode()})
     for k in ("WHATSAPP_TOKEN", "WHATSAPP_PHONE_ID"):
         os.environ.pop(k, None)
@@ -71,6 +71,7 @@ def login(client, phone, role=None):
     r = client.post("/api/auth/otp", json={"phone": phone})
     assert r.status_code == 200, r.text
     v = client.post("/api/auth/verify", json={"phone": phone, "code": r.json()["dev_code"]}).json()
+    assert "roles" in v, v
     roles = [x["role"] for x in v["roles"]]
     h = {"Authorization": f"Bearer {v['token']}", "X-Role": role or roles[0], "X-Device": OFFICE_DEVICE}
     if (role or roles[0]) == "admin":
@@ -902,3 +903,51 @@ def test_bulk_upload_students_parents_teachers(client):
     r = up(sa, "kind=students&cls=4&replace=1", xlsx([["Admission No", "Student Name", "Parent Mobile"],
                                                       ["NEW401", "Kiran Kumar", "9876533399"]])).json()
     assert r["removed_count"] == len(school.class_students(4)) - 1 and r["applied"] is False
+
+
+
+def test_otp_cannot_be_brute_forced_in_parallel_or_by_resending(client, monkeypatch):
+    """Review C1: 20 parallel wrong guesses must all be counted; resending must not reset the hourly limit."""
+    from concurrent.futures import ThreadPoolExecutor
+    import store
+    monkeypatch.setenv("OTP_TRIES_PER_PHONE_HOUR", "10")
+    phone = PARENT_A
+    store.delete(f"otp:{phone}")
+    client.post("/api/auth/otp", json={"phone": phone})
+    with ThreadPoolExecutor(8) as ex:
+        codes = list(ex.map(lambda i: client.post("/api/auth/verify", json={"phone": phone, "code": f"{i:06d}"}).status_code,
+                            range(20)))
+    assert codes.count(429) >= 10                      # only 10 attempts per hour, counted atomically
+    store.delete(f"otp:{phone}")
+    r = client.post("/api/auth/otp", json={"phone": phone}).json()
+    assert client.post("/api/auth/verify", json={"phone": phone, "code": r.get("dev_code", "000000")}).status_code == 429
+
+
+def test_parallel_fee_approval_counts_once_and_import_keeps_payments(client):
+    """Review H1 + H4: two people approving the same entry add the payment once; a re-import keeps it."""
+    from concurrent.futures import ThreadPoolExecutor
+    import school
+    s = next(x for x in school.students() if school.balance(x) >= 500)
+    before = int(s["fee_paid"])
+    e = school.submit_fee_entry(s["id"], 500, "Cash", "", "9876543001", "Office")
+    with pytest.raises(ValueError):  # pending entries count against the balance
+        school.submit_fee_entry(s["id"], school.balance(s) - 499, "Cash", "", "9876543001", "Office")
+
+    def go(_):
+        try:
+            return school.decide_fee_entry(e["id"], True, "9876543001", "Principal")["status"]
+        except ValueError:
+            return "refused"
+    with ThreadPoolExecutor(6) as ex:
+        res = list(ex.map(go, range(6)))
+    assert res.count("approved") == 1
+    after = school.student(s["id"])
+    assert after["fee_paid"] == before + 500 and len(after["payments"]) >= 1
+    # an import of the same students (no payment columns) keeps the history
+    data = {"students": [dict(x, payments=None) | {"fee_paid": 0} if x["id"] == s["id"] else x
+                         for x in school.students()], "staff": []}
+    for x in data["students"]:
+        x.pop("payments", None) if x["id"] == s["id"] else None
+    school.load_data(data, by="9876543001")
+    kept = school.student(s["id"])
+    assert kept["fee_paid"] == before + 500 and kept["payments"]

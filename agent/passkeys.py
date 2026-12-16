@@ -54,7 +54,17 @@ def require(phone: str, devref: str):
         raise AuthError("[passkey-unlock] Unlock admin work with your fingerprint / Windows Hello.", 403)
 
 
+def _no_takeover(phone: str, devref: str):
+    """A device that already has a passkey can add another only after unlocking with the existing one,
+    so a copied login token cannot register the copier's own fingerprint (review H2)."""
+    from auth import AuthError
+    if creds(phone, devref) and not store.get(f"pkunlock:{devref}"):
+        raise AuthError("[passkey-unlock] A fingerprint / Windows Hello is already set up for this device. "
+                        "Unlock with it first, or ask the super admin to reset it.", 403)
+
+
 def register_options(phone: str, devref: str, name: str, req: dict) -> dict:
+    _no_takeover(phone, devref)
     from webauthn import generate_registration_options, options_to_json
     from webauthn.helpers.structs import (AuthenticatorAttachment, AuthenticatorSelectionCriteria,
                                           PublicKeyCredentialDescriptor, ResidentKeyRequirement,
@@ -75,6 +85,7 @@ def register_options(phone: str, devref: str, name: str, req: dict) -> dict:
 def register_verify(phone: str, devref: str, credential: dict, req: dict) -> dict:
     from webauthn import verify_registration_response
     from auth import AuthError, audit
+    _no_takeover(phone, devref)
     chal = store.get(f"pkchal:{devref}")
     if not chal:
         raise AuthError("Setup timed out. Please try again.", 400)
@@ -85,10 +96,9 @@ def register_verify(phone: str, devref: str, credential: dict, req: dict) -> dic
     except Exception as e:
         raise AuthError(f"Could not set up the passkey ({type(e).__name__}). Please try again.", 400)
     store.delete(f"pkchal:{devref}")
-    items = store.get("passkeys", []) or []
-    items.append({"id": _b64u(v.credential_id), "pk": _b64u(v.credential_public_key), "count": v.sign_count,
-                  "phone": phone, "dev": devref, "at": int(time.time())})
-    store.set("passkeys", items)
+    rec = {"id": _b64u(v.credential_id), "pk": _b64u(v.credential_public_key), "count": v.sign_count,
+           "phone": phone, "dev": devref, "at": int(time.time())}
+    store.update("passkeys", lambda items: items + [rec], [])
     store.set(f"pkunlock:{devref}", int(time.time()), ttl=UNLOCK_HOURS * 3600)
     audit(phone, "passkey_registered", {"device": devref})
     return {"ok": True, "unlocked_hours": UNLOCK_HOURS}
