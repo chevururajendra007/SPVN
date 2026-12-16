@@ -34,7 +34,14 @@ class StorageError(RuntimeError):
 
 
 def _pg_url() -> str:
-    return (os.getenv("DATABASE_URL") or os.getenv("POSTGRES_URL") or "").strip()
+    """Direct (unpooled) Neon connection first. Neon's pooler (PgBouncer, transaction mode) can send the
+    two halves of one query to different servers, which pg8000 reports as
+    'unnamed prepared statement does not exist'. Each app instance keeps only one connection anyway."""
+    for k in ("DATABASE_URL_UNPOOLED", "POSTGRES_URL_NON_POOLING", "DATABASE_URL", "POSTGRES_URL"):
+        v = (os.getenv(k) or "").strip()
+        if v:
+            return v
+    return ""
 
 
 def on_vercel() -> bool:
@@ -140,7 +147,7 @@ _pg_lock = threading.RLock()  # one connection per instance; requests run in par
 def _pg_run(sql, **params):
     global _pg
     with _pg_lock:
-        for attempt in (1, 2):  # reconnect once if Neon closed an idle connection
+        for attempt in (1, 2, 3):  # reconnect if Neon closed an idle connection or a pooled query broke
             try:
                 return _pg_conn().run(sql, **params)
             except StorageError:
@@ -152,7 +159,7 @@ def _pg_run(sql, **params):
                 except Exception:
                     pass
                 _pg = None
-                if attempt == 2:
+                if attempt == 3:
                     raise
 
 
