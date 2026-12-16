@@ -962,3 +962,44 @@ def site_undo(i: int, authorization: str = Header(None), x_role: str = Header(No
     import sitecontent as _site
     c = ctx(authorization, x_role, SITE_EDITORS)
     return _err(_site.undo, i, c.get("name") or c["phone"])
+
+
+# ---------------------------------------------------------------- bulk upload: students (class-wise), parents, teachers
+UPLOADERS = ("admin", "superadmin", "principal", "correspondent")
+
+
+@router.post("/api/portal/upload")
+async def upload_data(request: Request, kind: str, cls: int = 0, replace: int = 0, apply: int = 0,
+                      authorization: str = Header(None), x_role: str = Header(None), x_filename: str = Header("")):
+    import uploads
+    c = ctx(authorization, x_role, UPLOADERS)
+    body = await request.body()
+    if not body or len(body) > 4_000_000:
+        raise HTTPException(400, "Choose an Excel (.xlsx) or CSV file under 4 MB")
+    if cls and not 1 <= cls <= 12:
+        raise HTTPException(400, "Class must be 1 to 12")
+    try:
+        res = uploads.run(kind, body, x_filename or "", cls or None, c["phone"], c["role"] in APPROVERS,
+                          bool(replace), bool(apply))
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    except Exception as e:
+        print(f"[upload] {type(e).__name__}: {str(e)[:200]}")
+        raise HTTPException(400, "Could not read this file. Save it as .xlsx or .csv using the template.")
+    if res["applied"]:
+        auth.audit(c["phone"], "upload", {"kind": kind, "class": cls, "added": res.get("added_count", len(res["added"])),
+                                          "updated": res.get("updated_count", len(res["updated"]))})
+    return res
+
+
+@router.get("/api/portal/upload/template")
+def upload_template(kind: str, cls: int = 0, authorization: str = Header(None), x_role: str = Header(None)):
+    import uploads
+    from fastapi.responses import Response
+    ctx(authorization, x_role, UPLOADERS)
+    if kind not in uploads.COLUMNS:
+        raise HTTPException(400, "Unknown template")
+    name = f"SPV_{kind}{'_class' + str(cls) if cls else ''}.xlsx"
+    return Response(uploads.template(kind, cls or None),
+                    media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                    headers={"Content-Disposition": f'attachment; filename="{name}"'})

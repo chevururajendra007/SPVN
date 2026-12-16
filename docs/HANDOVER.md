@@ -143,3 +143,8 @@ report cards/PDFs, push notifications, student logins, SMS OTP (WhatsApp/testing
   are shown. Plain text only (no code can be added), every save is kept so an earlier version can be restored.
   New text added to index.html later: run `python3 scripts/tag_site_text.py` so it becomes editable too.
   Registration number shows 123456 until the school enters the real one.
+- **Upload data** (portal → ⬆️ Upload data; admin, super admin, principal, correspondent): students one class at a time,
+  parents (name / mobile / area by Admission No) and class teachers (name, mobile, class, subject). Download the class
+  list as Excel, edit it, upload: the portal shows new / changed / problem rows first and saves only after "Save".
+  Fee column and "replace class" (removes students not in the file) are principal-level only. Uploads never create
+  management roles. Accepts .xlsx and .csv; common column names (Adm No, Father Name, Mobile, Village…) are understood.

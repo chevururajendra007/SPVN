@@ -284,10 +284,10 @@ const TABS={
   driver:[['trip','🚐 Trip · ట్రిప్']],
   parent:[['home','🏠 My children'],['van','🚐 Van'],['ask','💬 Ask SPV']],
   teacher:[['attendance','✅ Attendance'],['homework','📚 Homework'],['lessons','📷 Lesson scan'],['practicals','🧪 Practicals'],['students','🔎 My class'],['circulars','📄 Circulars'],['messages','💬 WhatsApp'],['routes','🚐 Bus routes'],['ask','🤖 Ask SPV']],
-  superadmin:[['dash','📊 Dashboard'],['trip','🚐 Trip mode'],['fees','💰 Fees'],['db','🗂️ Students'],['team','🔑 Roles & data'],['desk','📅 Front desk'],['site','🌐 Website'],['search','🔎 Search'],['routes','🚐 Bus routes'],['vans','🪪 Vans & drivers'],['practicals','🧪 Practicals'],['lessons','📷 Lesson scan'],['circulars','📄 Circulars'],['updates','📢 Parent updates'],['attendance','✅ Attendance'],['messages','💬 WhatsApp'],['ask','🤖 Ask SPV']],
-  principal:[['dash','📊 Dashboard'],['trip','🚐 Trip mode'],['fees','💰 Fees'],['db','🗂️ Students'],['desk','📅 Front desk'],['search','🔎 Search'],['routes','🚐 Bus routes'],['vans','🪪 Vans & drivers'],['practicals','🧪 Practicals'],['lessons','📷 Lesson scan'],['circulars','📄 Circulars'],['updates','📢 Parent updates'],['attendance','✅ Attendance'],['team','👥 Team'],['ask','🤖 Ask SPV']],
-  correspondent:[['dash','📊 Dashboard'],['trip','🚐 Trip mode'],['fees','💰 Fees'],['db','🗂️ Students'],['desk','📅 Front desk'],['search','🔎 Search'],['routes','🚐 Bus routes'],['vans','🪪 Vans & drivers'],['practicals','🧪 Practicals'],['lessons','📷 Lesson scan'],['circulars','📄 Circulars'],['updates','📢 Parent updates'],['attendance','✅ Attendance'],['team','👥 Team'],['ask','🤖 Ask SPV']],
-  admin:[['fees','💰 Fee entry'],['db','🗂️ Students'],['updates','📢 Parent updates'],['dash','📊 Dashboard'],['desk','📅 Front desk'],['site','🌐 Website'],['search','🔎 Search'],['messages','💬 WhatsApp'],['routes','🚐 Bus routes'],['vans','🪪 Vans & drivers'],['circulars','📄 Circulars'],['team','👥 Team'],['ask','🤖 Ask SPV']]
+  superadmin:[['dash','📊 Dashboard'],['trip','🚐 Trip mode'],['fees','💰 Fees'],['db','🗂️ Students'],['upload','⬆️ Upload data'],['team','🔑 Roles & data'],['desk','📅 Front desk'],['site','🌐 Website'],['search','🔎 Search'],['routes','🚐 Bus routes'],['vans','🪪 Vans & drivers'],['practicals','🧪 Practicals'],['lessons','📷 Lesson scan'],['circulars','📄 Circulars'],['updates','📢 Parent updates'],['attendance','✅ Attendance'],['messages','💬 WhatsApp'],['ask','🤖 Ask SPV']],
+  principal:[['dash','📊 Dashboard'],['trip','🚐 Trip mode'],['fees','💰 Fees'],['db','🗂️ Students'],['upload','⬆️ Upload data'],['desk','📅 Front desk'],['search','🔎 Search'],['routes','🚐 Bus routes'],['vans','🪪 Vans & drivers'],['practicals','🧪 Practicals'],['lessons','📷 Lesson scan'],['circulars','📄 Circulars'],['updates','📢 Parent updates'],['attendance','✅ Attendance'],['team','👥 Team'],['ask','🤖 Ask SPV']],
+  correspondent:[['dash','📊 Dashboard'],['trip','🚐 Trip mode'],['fees','💰 Fees'],['db','🗂️ Students'],['upload','⬆️ Upload data'],['desk','📅 Front desk'],['search','🔎 Search'],['routes','🚐 Bus routes'],['vans','🪪 Vans & drivers'],['practicals','🧪 Practicals'],['lessons','📷 Lesson scan'],['circulars','📄 Circulars'],['updates','📢 Parent updates'],['attendance','✅ Attendance'],['team','👥 Team'],['ask','🤖 Ask SPV']],
+  admin:[['fees','💰 Fee entry'],['db','🗂️ Students'],['upload','⬆️ Upload data'],['updates','📢 Parent updates'],['dash','📊 Dashboard'],['desk','📅 Front desk'],['site','🌐 Website'],['search','🔎 Search'],['messages','💬 WhatsApp'],['routes','🚐 Bus routes'],['vans','🪪 Vans & drivers'],['circulars','📄 Circulars'],['team','👥 Team'],['ask','🤖 Ask SPV']]
 };
 let S={token:ls.get('spv-token'),role:ls.get('spv-role'),phone:null,me:null,tab:null,chat:[],timer:null};
 let map=null,layer=null;
@@ -531,6 +531,42 @@ function markSent(a){const id=a.dataset.mid;if(id)post(`/api/portal/outbox/${enc
 
 // ---------------------------------------------------------------- views
 const VIEWS={
+async upload(v){let kind=ls.get('spv-upk')||'students',cls=Number(ls.get('spv-upc'))||1,file=null;const boss=APPROVERS.includes(S.role);
+  const K={students:['🧑‍🎓 Students (one class)','New admissions are added; students with the same Admission No are updated.'],
+    parents:['👪 Parents','Update parent name, mobile and area of existing students (matched by Admission No).'],
+    teachers:['🧑‍🏫 Teachers','Class teachers with their mobile: they can then log in to the portal for their class.']};
+  const draw=()=>{v.innerHTML=`<h2 class="h">Upload data</h2>
+    <div class="chips">${Object.entries(K).map(([k,[l]])=>`<button data-k="${k}" style="${k===kind?'background:var(--ink-700);color:#fff':''}">${l}</button>`).join('')}</div>
+    <div class="card f"><p class="muted" style="margin-bottom:4px">${K[kind][1]}</p>
+      ${kind==='students'?`<label>Class</label><select id="upc">${[1,2,3,4,5,6,7,8,9,10,11,12].map(c=>`<option ${c===cls?'selected':''}>${c}</option>`).join('')}</select>`:''}
+      <b style="margin-top:8px">1. Get the sheet</b>
+      <button class="btn btn-line btn-sm" id="uptpl" style="justify-self:start">⬇️ Download ${kind==='students'?'Class '+cls+' list':kind+' list'} (Excel)</button>
+      <p class="muted">It has the right columns and today's data. Edit it in Excel / Google Sheets, or type new rows, then save as .xlsx or .csv.</p>
+      <b style="margin-top:8px">2. Upload it</b>
+      <input type="file" id="upf" accept=".xlsx,.csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,text/csv">
+      ${kind==='students'&&boss?`<label class="inline" style="margin:0;color:var(--text)"><input type="checkbox" id="uprep" style="width:auto"> Replace Class ${cls}: remove students who are not in the file</label>`:''}
+      ${kind==='students'?`<p class="muted">${boss?'The Annual Fee column is applied.':'The Annual Fee column is ignored: only the principal can set fees.'}</p>`:''}
+      <button class="btn btn-navy" id="upchk" disabled>Check file</button></div><div id="upres"></div>`;
+    v.querySelectorAll('[data-k]').forEach(b=>b.onclick=()=>{kind=b.dataset.k;ls.set('spv-upk',kind);file=null;draw()});
+    if($('upc'))$('upc').onchange=e=>{cls=Number(e.target.value);ls.set('spv-upc',cls);draw()};
+    $('upf').onchange=e=>{file=e.target.files[0]||null;$('upchk').disabled=!file;$('upres').innerHTML=''};
+    $('uptpl').onclick=async()=>{try{const h={'X-Device':deviceId(),'X-Device-Label':deviceLabel(),Authorization:'Bearer '+S.token,'X-Role':S.role};
+      const r=await fetch(`/api/portal/upload/template?kind=${kind}&cls=${kind==='students'?cls:0}`,{headers:h});if(!r.ok)throw new Error('Could not download');
+      const a=document.createElement('a');a.href=URL.createObjectURL(await r.blob());a.download=`SPV_${kind}${kind==='students'?'_class'+cls:''}.xlsx`;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),5000)}catch(e){toast(e.message)}};
+    const send=apply=>api(`/api/portal/upload?kind=${kind}&cls=${kind==='students'?cls:0}&replace=${$('uprep')&&$('uprep').checked?1:0}&apply=${apply?1:0}`,
+      {method:'POST',body:file,headers:{'Content-Type':'application/octet-stream','X-Filename':file.name}});
+    const list=(t,arr,n,cl)=>n?`<details class="card" ${n<=15?'open':''}><summary><b>${t}: ${n}</b></summary>${arr.map(x=>`<div class="item"><span class="chip ${cl}">${esc(x)}</span></div>`).join('')}${n>arr.length?'<p class="muted">…and more</p>':''}</details>`:'';
+    $('upchk').onclick=async()=>{$('upchk').disabled=true;try{const r=await send(false);
+      $('upres').innerHTML=`<div class="banner ${r.errors.length?'warn':'ok'}">Checked <b>${esc(file.name)}</b>: ${r.added_count} new · ${r.updated_count} changed · ${r.unchanged||0} unchanged${r.removed_count?' · <b>'+r.removed_count+' to remove</b>':''}${r.errors.length?' · '+r.errors.length+' rows with problems (they will be skipped)':''}. Nothing is saved yet.</div>
+        ${list('New',r.added,r.added_count,'good')}${list('Changed',r.updated,r.updated_count,'warn')}${list('Will be removed',r.removed,r.removed_count,'bad')}
+        ${r.errors.length?`<details class="card" open><summary><b>Rows with problems: ${r.errors.length}</b></summary>${r.errors.map(e=>`<div class="item"><small>${esc(e)}</small></div>`).join('')}</details>`:''}
+        ${r.added_count||r.updated_count||r.removed_count?'<div class="sticky"><button class="btn btn-gold" style="width:100%" id="upgo">✓ Save to school data</button></div>':'<p class="muted">Nothing to save.</p>'}`;
+      if($('upgo'))$('upgo').onclick=async()=>{if(r.removed_count&&!confirm(r.removed_count+' students will be removed from Class '+cls+'. Continue?'))return;
+        $('upgo').disabled=true;try{const d=await send(true);ALL=null;$('upres').innerHTML=`<div class="banner ok">✅ Saved: ${d.added_count} added, ${d.updated_count} updated${d.removed_count?', '+d.removed_count+' removed':''}.</div>`;toast('School data updated')}catch(e){toast(e.message);$('upgo').disabled=false}}}
+      catch(e){$('upres').innerHTML=`<div class="banner bad">${esc(e.message)}</div>`}finally{$('upchk').disabled=false}};
+  };draw();
+},
+
 async site(v){
   const [c,html]=await Promise.all([api('/api/portal/site',{fresh:true}),fetch('/',{cache:'no-store'}).then(r=>r.text())]);
   const doc=new DOMParser().parseFromString(html,'text/html');

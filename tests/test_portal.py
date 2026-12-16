@@ -844,3 +844,61 @@ def test_website_content_editing(client):
     h = client.get("/api/portal/site", headers=a).json()["history"]
     client.post("/api/portal/site/undo/0", headers=a)
     assert client.get("/api/public/site").json()["text"]["teaching.2"].startswith("Our new heading")
+
+
+def test_bulk_upload_students_parents_teachers(client):
+    import io
+    import openpyxl
+    import school
+    a, _ = login(client, DUAL_PHONE, "admin")
+    sa, _ = login(client, PRINCIPAL, "principal")
+    t, _ = login(client, TEACHER_PHONE, "teacher")
+
+    def xlsx(rows):
+        wb = openpyxl.Workbook()
+        for r in rows:
+            wb.active.append(r)
+        b = io.BytesIO(); wb.save(b); return b.getvalue()
+
+    up = lambda h, q, data, name="f.xlsx": client.post(f"/api/portal/upload?{q}", headers=h | {"X-Filename": name}, content=data)
+    assert up(t, "kind=students&cls=4", b"x").status_code == 403
+    # template for class 4 is pre-filled with the current class list
+    tpl = client.get("/api/portal/upload/template?kind=students&cls=4", headers=a)
+    wb = openpyxl.load_workbook(io.BytesIO(tpl.content))
+    rows = list(wb.active.iter_rows(values_only=True))
+    assert rows[0][0] == "Admission No" and len(rows) - 1 == len(school.class_students(4))
+    same = up(a, "kind=students&cls=4", tpl.content).json()            # unchanged list = nothing to change
+    assert same["updated_count"] == 0 and same["added_count"] == 0 and same["unchanged"] == len(rows) - 1
+    first = rows[1]
+    data = xlsx([["Adm No", "Name of the Student", "Section", "Sex", "Father Name", "Mobile", "Village", "Annual Fee"],
+                 ["NEW401", "Kiran Kumar", "A", "Boy", "Ravi", "9876533301", "Vidyanagar", "25000"],
+                 [first[0], first[1] + " K", "A", "Girl", first[5], first[6], "Kota", ""],
+                 ["", "No Id", "A", "", "X", "9876533302", "", ""],
+                 ["NEW402", "Bad Phone", "A", "", "X", "12345", "", ""],
+                 ["NEW403", "Wrong Class", "A", "", "X", "9876533303", "", ""]])
+    # preview changes nothing
+    pv = up(a, "kind=students&cls=4", data).json()
+    assert pv["applied"] is False and pv["added_count"] == 2 and pv["updated_count"] == 1 and len(pv["errors"]) == 2
+    assert not any(s["id"] == "NEW401" for s in school.students())
+    # admin applies: fee column ignored for admin, replace not allowed for admin
+    assert up(a, "kind=students&cls=4&replace=1&apply=1", data).status_code == 400
+    r = up(a, "kind=students&cls=4&apply=1", data).json()
+    assert r["applied"]
+    k = next(s for s in school.students() if s["id"] == "NEW401")
+    assert k["class"] == 4 and k["gender"] == "M" and k["fee_total"] == 0 and k["area"] == "Vidyanagar"
+    # parents sheet (CSV) updates parent details only
+    csv = "Admission No,Parent Name,Parent Mobile\nNEW401,Ravi Teja,9876533399\nNOPE,X,9876533398\n".encode()
+    r = up(a, "kind=parents&apply=1", csv, "parents.csv").json()
+    assert r["updated_count"] == 1 and len(r["errors"]) == 1
+    assert next(s for s in school.students() if s["id"] == "NEW401")["phone"] == "9876533399"
+    # teachers: new class teacher replaces the old one for that class; can then log in
+    r = up(a, "kind=teachers&apply=1", xlsx([["Teacher Name", "Mobile", "Class Teacher Of", "Subject"],
+                                             ["Sunitha", "9876533311", 9, "Maths"], ["Bad", "12", 3, ""]])).json()
+    assert r["added"] and "Class 9" in r["added"][0] and len(r["errors"]) == 1
+    assert school.class_teacher(9)["name"] == "Sunitha"
+    _, roles = login(client, "9876533311")
+    assert "teacher" in roles
+    # principal may replace a class: students missing from the file are removed
+    r = up(sa, "kind=students&cls=4&replace=1", xlsx([["Admission No", "Student Name", "Parent Mobile"],
+                                                      ["NEW401", "Kiran Kumar", "9876533399"]])).json()
+    assert r["removed_count"] == len(school.class_students(4)) - 1 and r["applied"] is False
