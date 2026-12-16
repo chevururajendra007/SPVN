@@ -328,7 +328,14 @@ def decide_device(dev_id: str, approve: bool, by_phone: str) -> dict:
 
 
 def audit(phone, action, detail=None):
+    """Record who did what in the activity log (super admin can read it). Never breaks the action itself."""
     try:
-        store.push("audit", {"at": int(time.time()), "by": phone, "action": action, "detail": detail or {}}, cap=1000)
-    except Exception:
-        pass
+        r = REQUEST.get() or {}
+        who = r.get("who") or {}
+        if isinstance(r, dict):
+            r["audited"] = True
+        store.audit_add(action, who.get("role", "") if who.get("phone") == phone else "",
+                        {"by": phone, "name": who.get("name", "") if who.get("phone") == phone else "",
+                         "detail": detail or {}, "ip": r.get("ip", ""), "device": (r.get("label") or "")[:60]})
+    except Exception as e:
+        print(f"[audit] not recorded: {type(e).__name__}")

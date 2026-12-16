@@ -13,3 +13,4 @@ pywebpush==2.5.0        # free phone notifications (homework, attendance) to the
 py-vapid==1.9.6
 langchain-core==1.9.5
 langchain-ollama==1.2.0
+vercel-blob==0.6.4     # daily backups to the private Vercel Blob store

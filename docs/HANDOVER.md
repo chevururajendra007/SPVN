@@ -154,3 +154,23 @@ report cards/PDFs, push notifications, student logins, SMS OTP (WhatsApp/testing
   update (blocking screen) — use for security or data-format changes.
 - **Speed**: van street names are looked up when the van's phone reports, never while a screen loads. Every API answer
   carries a `Server-Timing` header (database queries and time); requests over 1.5 s are logged as `[slow]`.
+
+## Backups, activity log, delete approvals (December 2026)
+
+**Backups** (super admin → 💾 Backups)
+- Every night at 2:00 AM IST (Vercel Cron `/api/cron/backup`) into the private Vercel Blob store
+  `spvn-backups` (Singapore). A full copy once a week; on other days only the records that changed,
+  plus the list of all record names (so deletions are restored correctly). Kept 30 days
+  (`BACKUP_KEEP_DAYS`); a full copy that kept daily changes depend on is never removed.
+- Backup files are encrypted with the school's data key. Without DATA_KEY / DATA_KEY_2 they can't be read.
+- "Back up now", "Download full backup" (keep one weekly on a laptop / Google Drive), "Restore to this"
+  for any restore point, and "Restore from a downloaded file" (if Vercel/Neon were lost).
+- Every restore first saves the current data as a "Before a restore" point, so it can be undone.
+  Restores need typing RESTORE, are logged, and alert the super admins.
+
+**Activity log** (super admin → 📜 Activity log): who did what and when, from which device / IP.
+Append-only table `spv_audit` (encrypted details), kept ~13 months, filters and CSV download.
+
+**Delete approvals**: the admin can't delete anything. "Request removal" (student), "Request delete"
+(van) and removing bus stops in the editor create a request; the super admin approves or rejects it on
+the Dashboard (Approvals card). The deletion runs only on approval; both sides get a message.

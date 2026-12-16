@@ -208,6 +208,10 @@
     {
       "path": "/api/cron/fee-reminders",
       "schedule": "30 3 * * *"
+    },
+    {
+      "path": "/api/cron/backup",
+      "schedule": "30 20 * * *"
     }
   ]
 }

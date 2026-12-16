@@ -513,8 +513,8 @@ def _norm_stops(stops) -> list[dict]:
     """Stops are {id, name, lat, lon}. Older data kept plain names: convert them."""
     out = []
     for i, x in enumerate(stops or [], 1):
-        if isinstance(x, str):
-            x = {"name": x}
+        if isinstance(x, str):  # old plain-name data: stable ids by position
+            x = {"name": x, "id": f"s{i}"}
         lat, lon = x.get("lat"), x.get("lon")
         try:
             lat, lon = (round(float(lat), 6), round(float(lon), 6)) if lat not in (None, "") and lon not in (None, "") else (None, None)
@@ -522,7 +522,7 @@ def _norm_stops(stops) -> list[dict]:
             lat, lon = None, None
         if lat is not None and not (-90 <= lat <= 90 and -180 <= lon <= 180):
             lat, lon = None, None
-        out.append({"id": str(x.get("id") or f"s{i}"), "name": str(x.get("name", "")).strip()[:60], "lat": lat, "lon": lon})
+        out.append({"id": str(x.get("id") or f"new{i}"), "name": str(x.get("name", "")).strip()[:60], "lat": lat, "lon": lon})
     return out
 
 

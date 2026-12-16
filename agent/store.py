@@ -75,8 +75,16 @@ def durable() -> bool:
 _aeads = {}
 
 
+def _env_any_case(name: str) -> str:
+    """Env value by name, ignoring letter case (the owner added 'Data_Key_2' in Vercel)."""
+    v = os.getenv(name)
+    if v is None:
+        v = next((val for k, val in os.environ.items() if k.upper() == name), "")
+    return (v or "").strip()
+
+
 def _decode_key(name: str):
-    raw = os.getenv(name, "").strip()
+    raw = _env_any_case(name) if name == "DATA_KEY_2" else os.getenv(name, "").strip()
     if not raw:
         return None
     try:
@@ -94,9 +102,20 @@ def _key_bytes(kid: int | None = None):
     return _decode_key("DATA_KEY_2" if kid == 2 else "DATA_KEY") if kid else None
 
 
+def key2_problem() -> str | None:
+    """Why DATA_KEY_2 can't be used (None = fine or not set). A bad value is ignored, never fatal."""
+    if not _env_any_case("DATA_KEY_2"):
+        return None
+    try:
+        _decode_key("DATA_KEY_2")
+        return None
+    except StorageError:
+        return "DATA_KEY_2 is set but is not a valid key (it must be the exact 43-character key from the app)"
+
+
 def current_kid() -> int:
-    """Which key slot new data is sealed with (0 = none)."""
-    if os.getenv("DATA_KEY_2", "").strip():
+    """Which key slot new data is sealed with (0 = none). A broken DATA_KEY_2 falls back to DATA_KEY."""
+    if _env_any_case("DATA_KEY_2") and key2_problem() is None:
         return 2
     return 1 if os.getenv("DATA_KEY", "").strip() else 0
 
@@ -170,6 +189,10 @@ def _pg_conn():
         _pg.run("""CREATE TABLE IF NOT EXISTS spv_kv (
                      k TEXT PRIMARY KEY, v JSONB NOT NULL, updated_at TIMESTAMPTZ NOT NULL DEFAULT now())""")
         _pg.run("ALTER TABLE spv_kv ADD COLUMN IF NOT EXISTS exp TIMESTAMPTZ")
+        _pg.run("""CREATE TABLE IF NOT EXISTS spv_audit (
+                     id BIGSERIAL PRIMARY KEY, at TIMESTAMPTZ NOT NULL DEFAULT now(),
+                     action TEXT NOT NULL, role TEXT NOT NULL DEFAULT '', v JSONB NOT NULL)""")
+        _pg.run("CREATE INDEX IF NOT EXISTS spv_audit_at ON spv_audit (at DESC)")
         _pg.run("""CREATE TABLE IF NOT EXISTS spv_ctr (
                      k TEXT PRIMARY KEY, n BIGINT NOT NULL, exp TIMESTAMPTZ NOT NULL)""")
     return _pg
@@ -477,7 +500,7 @@ def rotate_keys(limit: int = 5000) -> int:
 
 def key_status() -> dict:
     """For the super admin's status card: which key is in use and how many records still need the old one."""
-    out = {"slot": current_kid(), "old_records": None}
+    out = {"slot": current_kid(), "old_records": None, "problem": key2_problem()}
     if backend() == "postgres" and current_kid() == 2:
         rows = _pg_run("""SELECT count(*) FROM spv_kv WHERE k LIKE 'spv:%' AND (v ? 'enc')
                           AND COALESCE(v->>'kid', '1') <> '2'""")
@@ -514,13 +537,79 @@ def ensure_ready():
             print(f"[store] key rotation paused: {type(e).__name__}")
 
 
+# ---------------------------------------------------------------- activity log (append-only rows)
+AUDIT_DAYS = 400  # kept a little over a school year
+
+
+def audit_add(action: str, role: str, payload: dict) -> None:
+    """One row per action; never overwritten or capped. Who/what is encrypted; time, action, role are not."""
+    ensure_ready()
+    now = time.time()
+    if backend() == "postgres":
+        _pg_run("INSERT INTO spv_audit (action, role, v) VALUES (:a, :r, CAST(:v AS JSONB))",
+                a=action[:60], r=(role or "")[:20],
+                v=json.dumps(_seal("spv_audit", dict(payload, at=now)), ensure_ascii=False))
+    else:
+        with _lock:
+            d = _fload()
+            d.setdefault("__audit", []).append({"at": now, "action": action, "role": role or "",
+                                                "v": _seal("spv_audit", dict(payload, at=now))})
+            _fsave(d)
+
+
+def _migrate_old_audit():
+    """Move entries from the old single 'audit' document (capped at 1000) into the append-only log, once."""
+    old = get("audit")
+    if not old:
+        return
+    for x in reversed(old):
+        payload = {"by": x.get("by", ""), "name": "", "detail": x.get("detail") or {}, "ip": "", "device": ""}
+        if backend() == "postgres":
+            _pg_run("INSERT INTO spv_audit (at, action, role, v) VALUES (to_timestamp(:t), :a, '', CAST(:v AS JSONB))",
+                    t=float(x.get("at", 0)), a=str(x.get("action", ""))[:60],
+                    v=json.dumps(_seal("spv_audit", dict(payload, at=x.get("at", 0))), ensure_ascii=False))
+        else:
+            with _lock:
+                d = _fload()
+                d.setdefault("__audit", []).append({"at": x.get("at", 0), "action": x.get("action", ""), "role": "",
+                                                    "v": _seal("spv_audit", dict(payload, at=x.get("at", 0)))})
+                _fsave(d)
+    delete("audit")
+
+
+def audit_list(since: float, until: float, action: str = "", role: str = "", limit: int = 3000) -> list[dict]:
+    ensure_ready()
+    _migrate_old_audit()
+    if backend() == "postgres":
+        rows = _pg_run("""SELECT id, extract(epoch from at), action, role, v FROM spv_audit
+                          WHERE at >= to_timestamp(:s) AND at < to_timestamp(:u)
+                            AND (:a = '' OR action = :a) AND (:r = '' OR role = :r)
+                          ORDER BY at DESC LIMIT :n""", s=since, u=until, a=action, r=role, n=limit)
+        raw = [(r[0], float(r[1]), r[2], r[3], r[4]) for r in rows]
+    else:
+        with _lock:
+            items = _fload().get("__audit", [])
+        raw = [(i, x["at"], x["action"], x["role"], x["v"]) for i, x in enumerate(items)
+               if since <= x["at"] < until and (not action or x["action"] == action) and (not role or x["role"] == role)]
+        raw = sorted(raw, key=lambda r: -r[1])[:limit]
+    out = []
+    for i, at, a, r, v in raw:
+        try:
+            p = _open("spv_audit", v)
+        except Exception:
+            p = {"detail": {"note": "could not be read"}}
+        out.append(dict(p, id=i, at=at, action=a, role=r))
+    return out
+
+
 def purge_expired() -> int:
     """Delete expired rows (OTPs, rate counters, cached street names). Run daily by the cron job."""
     if backend() != "postgres":
         return 0
     a = _pg_run("DELETE FROM spv_kv WHERE exp IS NOT NULL AND exp < now() RETURNING 1")
     b = _pg_run("DELETE FROM spv_ctr WHERE exp < now() RETURNING 1")
-    return len(a or []) + len(b or [])
+    c = _pg_run(f"DELETE FROM spv_audit WHERE at < now() - interval '{int(AUDIT_DAYS)} days' RETURNING 1")
+    return len(a or []) + len(b or []) + len(c or [])
 
 
 def health() -> dict:

@@ -299,7 +299,7 @@ const TABS={
   driver:[['trip','🚐 Trip · ట్రిప్']],
   parent:[['home','🏠 My children'],['van','🚐 Van'],['ask','💬 Ask SPV']],
   teacher:[['attendance','✅ Attendance'],['homework','📚 Homework'],['lessons','📷 Lesson scan'],['practicals','🧪 Practicals'],['students','🔎 My class'],['circulars','📄 Circulars'],['messages','💬 WhatsApp'],['routes','🚐 Bus routes'],['ask','🤖 Ask SPV']],
-  superadmin:[['dash','📊 Dashboard'],['fees','💰 Fees'],['db','🗂️ Students'],['routes','🚐 Bus routes'],['vans','🪪 Vans & drivers'],['trip','🚐 Trip mode'],['desk','📅 Front desk'],['upload','⬆️ Upload data'],['site','🌐 Website'],['team','🔑 Roles & data'],['search','🔎 Search'],['practicals','🧪 Practicals'],['lessons','📷 Lesson scan'],['circulars','📄 Circulars'],['updates','📢 Parent updates'],['attendance','✅ Attendance'],['messages','💬 WhatsApp'],['ask','🤖 Ask SPV']],
+  superadmin:[['dash','📊 Dashboard'],['fees','💰 Fees'],['db','🗂️ Students'],['routes','🚐 Bus routes'],['vans','🪪 Vans & drivers'],['trip','🚐 Trip mode'],['desk','📅 Front desk'],['upload','⬆️ Upload data'],['site','🌐 Website'],['team','🔑 Roles & data'],['log','📜 Activity log'],['backup','💾 Backups'],['search','🔎 Search'],['practicals','🧪 Practicals'],['lessons','📷 Lesson scan'],['circulars','📄 Circulars'],['updates','📢 Parent updates'],['attendance','✅ Attendance'],['messages','💬 WhatsApp'],['ask','🤖 Ask SPV']],
   principal:[['dash','📊 Dashboard'],['fees','💰 Fees'],['db','🗂️ Students'],['routes','🚐 Bus routes'],['vans','🪪 Vans & drivers'],['trip','🚐 Trip mode'],['desk','📅 Front desk'],['upload','⬆️ Upload data'],['team','👥 Team'],['search','🔎 Search'],['practicals','🧪 Practicals'],['lessons','📷 Lesson scan'],['circulars','📄 Circulars'],['updates','📢 Parent updates'],['attendance','✅ Attendance'],['ask','🤖 Ask SPV']],
   correspondent:[['dash','📊 Dashboard'],['fees','💰 Fees'],['db','🗂️ Students'],['routes','🚐 Bus routes'],['vans','🪪 Vans & drivers'],['trip','🚐 Trip mode'],['desk','📅 Front desk'],['upload','⬆️ Upload data'],['team','👥 Team'],['search','🔎 Search'],['practicals','🧪 Practicals'],['lessons','📷 Lesson scan'],['circulars','📄 Circulars'],['updates','📢 Parent updates'],['attendance','✅ Attendance'],['ask','🤖 Ask SPV']],
   admin:[['fees','💰 Fee entry'],['db','🗂️ Students'],['routes','🚐 Bus routes'],['vans','🪪 Vans & drivers'],['dash','📊 Dashboard'],['desk','📅 Front desk'],['upload','⬆️ Upload data'],['updates','📢 Parent updates'],['site','🌐 Website'],['search','🔎 Search'],['messages','💬 WhatsApp'],['circulars','📄 Circulars'],['team','👥 Team'],['ask','🤖 Ask SPV']]
@@ -321,7 +321,7 @@ async function api(path,opt={}){
     if(c&&Date.now()-c.at<120000){if(Date.now()-c.at>5000&&!c.busy){c.busy=true;const tab=S.tab;
         apiFetch(path,opt).then(d=>{const same=JSON.stringify(d)===JSON.stringify(c.data);CACHE.set(key,{at:Date.now(),data:d});
           const typing=document.activeElement&&/INPUT|SELECT|TEXTAREA/.test(document.activeElement.tagName);
-          if(!same&&S.tab===tab&&QUIET.includes(tab)&&!typing){const v=$('view'),y=v.scrollTop;Promise.resolve(VIEWS[tab](v)).then(()=>v.scrollTop=y).catch(()=>{})}}).catch(()=>{c.busy=false})}
+          if(!same&&S.tab===tab&&QUIET.includes(tab)&&!typing){const v=$('view'),y=v.scrollTop;Promise.resolve(VIEWS[tab](v)).then(()=>{v.scrollTop=y;if(tab==='dash'&&['superadmin','admin'].includes(S.role))approvalsCard(v)}).catch(()=>{})}}).catch(()=>{c.busy=false})}
       return JSON.parse(JSON.stringify(c.data))}}
   const d=await apiFetch(path,opt);if(get)CACHE.set(key,{at:Date.now(),data:d});return d}
 function prefetch(paths){paths.forEach(p=>{if(!CACHE.has((S.role||'')+'|'+p))api(p).catch(()=>{})})}
@@ -414,6 +414,7 @@ function keyCard(k){
     :k.slot===1?'<span class="chip warn">Original key (no backup copy)</span>':'<span class="chip bad">No key</span>';
   return `<div class="card"><b>Data encryption key</b>
     <div class="kv"><span>Key in use</span><span>${state}</span></div>
+    ${k.problem?`<div class="banner warn" style="margin-top:8px">${esc(k.problem)}. The app keeps using the original key until this is fixed.</div>`:''}
     ${k.slot===2?'<p class="muted" style="margin:6px 0 0">Keep your saved copy of DATA_KEY_2 safe. Never change or delete DATA_KEY_2 or DATA_KEY in Vercel.</p>':`
     <p class="muted" style="margin:6px 0 8px">If you don't have a saved copy of the key, make a new one here. It is made inside this browser and is never sent anywhere.</p>
     <button class="btn btn-navy btn-sm" id="kGen">Make a new key</button>
@@ -466,7 +467,30 @@ function allMenu(){const o=document.createElement('div');o.className='allmenu';
 function show(t){S.tab=t;clearInterval(S.timer);map=null;
   document.querySelectorAll('#tabs button').forEach(b=>b.classList.toggle('on',b.dataset.t===t));
   const v=$('view');v.scrollTop=0;v.innerHTML='<p class="muted">Loading…</p>';
-  (VIEWS[t]||(()=>v.innerHTML=''))(v).catch(e=>v.innerHTML=`<div class="banner bad">${esc(e.message)}</div>`)}
+  (VIEWS[t]||(()=>v.innerHTML=''))(v).then(()=>{if(t==='dash'&&S.tab==='dash'&&['superadmin','admin'].includes(S.role))approvalsCard(v)})
+    .catch(e=>v.innerHTML=`<div class="banner bad">${esc(e.message)}</div>`)}
+const KIND_TXT={student:'Remove student',van:'Delete van / route',stops:'Remove bus stops'};
+async function approvalsCard(v){let d;try{d=await api('/api/portal/delete-requests')}catch(_){return}
+  const pend=d.items.filter(x=>x.status==='pending'),recent=d.items.filter(x=>x.status!=='pending').slice(0,5);
+  if(!pend.length&&!recent.length)return;
+  if(S.tab!=='dash')return;const old=$('apprCard');if(old)old.remove();
+  const box=document.createElement('div');box.className='card';box.id='apprCard';
+  const when=t=>new Date(t*1000).toLocaleString('en-IN',{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'});
+  const chip=x=>({pending:'warn',approved:'good',rejected:'bad',failed:'bad'})[x.status];
+  box.innerHTML=`<b>${d.can_decide?'Approvals: deletions asked by the admin':'My delete requests'}</b>
+    ${pend.length?'':'<p class="muted" style="margin:4px 0">Nothing waiting.</p>'}
+    ${pend.map(x=>`<div style="border-top:1px solid var(--line);padding:10px 0"><div><span class="chip warn">${esc(KIND_TXT[x.kind]||x.kind)}</span> <b>${esc(x.label)}</b></div>
+      <div class="muted" style="font-size:13px">Asked by ${esc(x.by_name||x.by)} · ${when(x.at)} · Reason: ${esc(x.reason)}</div>
+      ${d.can_decide?`<div class="inline" style="margin-top:6px;gap:6px"><button class="btn btn-navy btn-sm" data-ok="${esc(x.id)}">Approve &amp; delete</button><button class="btn btn-line btn-sm" data-no="${esc(x.id)}">Reject</button></div>`:'<div class="muted" style="font-size:13px">Waiting for the super admin.</div>'}</div>`).join('')}
+    ${recent.length?`<details style="margin-top:8px"><summary class="muted">Recent decisions</summary>${recent.map(x=>`<div class="muted" style="font-size:13px;margin-top:4px"><span class="chip ${chip(x)}">${esc(x.status)}</span> ${esc(x.label)} · ${esc(x.decided_by||'')}${x.note?' · '+esc(x.note):''}</div>`).join('')}</details>`:''}`;
+  v.prepend(box);
+  box.onclick=async e=>{const ok=e.target.closest('[data-ok]'),no=e.target.closest('[data-no]');if(!ok&&!no)return;
+    const id=(ok||no).dataset.ok||(ok||no).dataset.no;
+    if(ok&&!confirm('Approve and delete it now? This removes it from the school records.'))return;
+    const note=no?(prompt('Reason for rejecting (optional)')||''):'';
+    try{await post('/api/portal/delete-requests/'+encodeURIComponent(id),{approve:!!ok,note});toast(ok?'Approved and deleted':'Rejected');CACHE.clear();show('dash')}catch(err){toast(err.message)}}}
+async function askDelete(kind,target,label){const r=prompt(`Why should "${label}" be deleted? The super admin will approve or reject it.`);if(r===null)return;
+  try{await post('/api/portal/delete-requests',{kind,target,reason:r});toast('Sent to the super admin for approval')}catch(e){toast(e.message)}}
 
 function statusBanners(){const s=S.me.status,out=[];
   if(s.storage&&s.storage.durable===false)out.push('<div class="banner bad"><b>Database not connected.</b> Please contact the school office.</div>');
@@ -561,7 +585,7 @@ function alertsCard(){if(!pushOK()||ls.get('spv-alerts')==='on'&&Notification.pe
     <p class="muted" style="margin:4px 0 10px">Homework, absent alerts and school news arrive automatically as phone notifications. Free, no SMS.</p>
     <button class="btn btn-gold btn-sm" onclick="enableAlerts(this)">Turn on alerts</button></div>`}
 // ---- install on any phone / computer, update notices and forced updates
-const APP_VERSION='2026.12.17.2';
+const APP_VERSION='2026.12.17.3';
 const standalone=()=>matchMedia('(display-mode: standalone)').matches||navigator.standalone===true;
 const UA=navigator.userAgent,isIOS=/iPad|iPhone|iPod/.test(UA)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1),
   inApp=/FBAN|FBAV|Instagram|WhatsApp|Line\/|wv\)|; wv/.test(UA),isSafari=/Safari/.test(UA)&&!/CriOS|FxiOS|EdgiOS/.test(UA);
@@ -983,7 +1007,8 @@ async routes(v){
       navigator.geolocation.getCurrentPosition(pos=>{ed.stops[i].lat=+pos.coords.latitude.toFixed(6);ed.stops[i].lon=+pos.coords.longitude.toFixed(6);drawEd();if(map)map.setView([ed.stops[i].lat,ed.stops[i].lon],16);toast('Location set')},
         ()=>toast('Could not get location. Allow location access and try again.'),{enableHighAccuracy:true,timeout:15000});return}
     if(k==='save'){if(ed.stops.some(x=>!x.name.trim()))return toast('Every stop needs a name');b.disabled=true;
-      try{await api(`/api/portal/routes/${encodeURIComponent(ed.rid)}/stops`,{method:'PUT',body:JSON.stringify({stops:ed.stops})});toast('Bus stops saved');ed=null;drawEd();draw()}catch(err){toast(err.message);b.disabled=false}}};
+      try{const sr=await api(`/api/portal/routes/${encodeURIComponent(ed.rid)}/stops`,{method:'PUT',body:JSON.stringify({stops:ed.stops})});
+        toast(sr.held_for_approval&&sr.held_for_approval.length?`Saved. Removing ${sr.held_for_approval.join(', ')} needs the super admin's approval (request sent).`:'Bus stops saved');ed=null;drawEd();draw()}catch(err){toast(err.message);b.disabled=false}}};
   if(map)map.on('click',e=>{if(!ed||ed.active==null)return;const st=ed.stops[ed.active];st.lat=+e.latlng.lat.toFixed(6);st.lon=+e.latlng.lng.toFixed(6);drawEd();toast('Location set for '+(st.name||'this stop'))});
   const draw=async()=>{const d=await api('/api/portal/routes',{fresh:fitted});if(S.tab!=='routes'&&S.tab!=='van')return;last=d.routes;
     const pts=[];if(layer)layer.clearLayers();
@@ -1138,6 +1163,70 @@ async ask(v){
   async function send(t){const m=(t??$('cq').value).trim();if(!m)return;$('cq').value='';add(m,'me');const w=add('Thinking…','bot');
     try{const r=await post('/api/portal/chat',{message:m,history:S.chat.slice(-8)});w.textContent=r.reply;S.chat.push({role:'user',content:m},{role:'assistant',content:r.reply})}catch(e){w.textContent=e.message}}
   $('cf').onsubmit=e=>{e.preventDefault();send()};
+},
+async log(v){
+  const ACT={login:'Logged in',attendance:'Marked attendance',student_add:'Added a student',student_edit:'Edited a student',student_delete:'Removed a student',
+    fee_entry:'Fee entry',fee_reminder:'Fee reminder',fee_reminders:'Fee reminders sent',circular:'Circular',update:'Parent update',upload:'Uploaded data',import:'Imported Excel',
+    bus_stops:'Edited bus stops',route:'Edited route',driver_phone_change:'Changed driver mobile',team_add:'Gave a login / role',team_remove:'Removed a login',
+    website_edit:'Edited the website',delete_requested:'Asked to delete',delete_approved:'Approved a delete',delete_rejected:'Rejected a delete',
+    backup_now:'Made a backup',backup_download:'Downloaded a backup',restore:'RESTORED data',sign_out_everywhere:'Signed a number out everywhere',
+    device_approved:'Approved an office device',device_revoked:'Removed an office device',admin_device_request:'New admin device',admin_unlocked:'Unlocked admin (fingerprint)',
+    passkey_registered:'Set up fingerprint',lesson_summary:'Lesson summary',trip_start:'Started a van trip',trip_stop:'Ended a van trip'};
+  const act=a=>ACT[a]||a.replace(/^(POST|PUT|DELETE) /,(m,x)=>({POST:'Saved ',PUT:'Changed ',DELETE:'Deleted '})[x]).replace(/_/g,' ');
+  const f=Object.assign({days:7,role:'',action:'',q:''},S.logf||{});S.logf=f;
+  const d=await api(`/api/portal/activity?days=${f.days}&role=${encodeURIComponent(f.role)}&action=${encodeURIComponent(f.action)}&q=${encodeURIComponent(f.q)}`);
+  const when=t=>new Date(t*1000).toLocaleString('en-IN',{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'});
+  const det=x=>esc(Object.entries(x.detail||{}).map(([k,val])=>k+': '+(typeof val==='object'?JSON.stringify(val):val)).join(' · ')).slice(0,220);
+  v.innerHTML=`<h2 class="h">Activity log</h2><p class="muted" style="margin-top:-4px">Who did what, newest first. Only the super admin can see this.</p>
+    <div class="card"><div class="f" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:8px">
+      <select id="lgD">${[[1,'Today'],[7,'Last 7 days'],[30,'Last 30 days'],[90,'Last 3 months'],[365,'Last year']].map(([n,t])=>`<option value="${n}" ${n==f.days?'selected':''}>${t}</option>`).join('')}</select>
+      <select id="lgR"><option value="">Everyone</option>${['superadmin','principal','correspondent','admin','teacher','parent','driver'].map(r=>`<option value="${r}" ${r===f.role?'selected':''}>${esc(ROLE[r]?.n||r)}</option>`).join('')}</select>
+      <select id="lgA"><option value="">All actions</option>${(f.action&&!d.actions.includes(f.action)?[f.action]:[]).concat(d.actions).map(a=>`<option value="${esc(a)}" ${a===f.action?'selected':''}>${esc(act(a))}</option>`).join('')}</select>
+      <input id="lgQ" placeholder="Search name, mobile, student…" value="${esc(f.q)}">
+    </div><div class="inline" style="margin-top:8px;gap:8px"><button class="btn btn-navy btn-sm" id="lgGo">Show</button><button class="btn btn-line btn-sm" id="lgCsv">Download (Excel CSV)</button>
+      <span class="muted">${d.total} entr${d.total===1?'y':'ies'}</span></div></div>
+    <div class="card scroll"><table><tr><th>When</th><th>Who</th><th>What</th><th>Details</th></tr>
+      ${d.items.map(x=>`<tr><td style="white-space:nowrap">${when(x.at)}</td><td>${esc(x.name||ROLE[x.role]?.n||'')}<div class="muted" style="font-size:12px">${x.name&&x.name!==ROLE[x.role]?.n?esc(ROLE[x.role]?.n||x.role||''):''} ${esc(x.by?'…'+String(x.by).slice(-4):'')}</div></td>
+        <td><b ${x.action==='restore'?'style="color:var(--bad)"':''}>${esc(act(x.action))}</b></td><td class="muted" style="font-size:13px">${det(x)}${x.ip?`<div style="font-size:11px">${esc(x.device||'')} ${esc(x.ip)}</div>`:''}</td></tr>`).join('')||'<tr><td colspan="4" class="muted">Nothing in this period.</td></tr>'}
+    </table></div>`;
+  const go=()=>{S.logf={days:Number($('lgD').value),role:$('lgR').value,action:$('lgA').value,q:$('lgQ').value.trim()};show('log')};
+  $('lgGo').onclick=go;$('lgQ').onkeydown=e=>{if(e.key==='Enter')go()};['lgD','lgR','lgA'].forEach(i=>$(i).onchange=go);
+  $('lgCsv').onclick=()=>{const q=s=>'"'+String(s??'').replace(/"/g,'""').replace(/^([=+\-@])/,"'$1")+'"';
+    const rows=[['When','Name','Role','Mobile','Action','Details','IP']].concat(d.items.map(x=>[new Date(x.at*1000).toLocaleString('en-IN'),x.name,x.role,x.by,x.action,JSON.stringify(x.detail||{}),x.ip]));
+    const a=document.createElement('a');a.href=URL.createObjectURL(new Blob(['\ufeff'+rows.map(r=>r.map(q).join(',')).join('\n')],{type:'text/csv'}));
+    a.download='SPV_activity_log.csv';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),5000)};
+},
+async backup(v){
+  const d=await api('/api/portal/backups');
+  const when=t=>new Date(t*1000).toLocaleString('en-IN',{day:'numeric',month:'short',year:'numeric',hour:'2-digit',minute:'2-digit'});
+  const kb=b=>b>1048576?(b/1048576).toFixed(1)+' MB':Math.max(1,Math.round(b/1024))+' KB';
+  const TT={full:'Full copy',inc:'Changes only',prerestore:'Before a restore'};
+  const L=d.last;
+  v.innerHTML=`<h2 class="h">Backups</h2>
+    <div class="card"><div class="kv"><span>Storage</span><span>${d.ready?'<span class="chip good">Private backup store connected</span>':'<span class="chip bad">Not connected</span>'}</span></div>
+      <div class="kv"><span>Last backup</span><span>${L?`${when(L.at)} · ${esc(TT[L.type]||L.type)} · ${L.records} records · ${kb(L.bytes)}`:'<span class="chip warn">None yet</span>'}</span></div>
+      <div class="kv"><span>Schedule</span><span>Every night at 2:00 AM. Full copy weekly, only changes on other days. Kept ${d.keep_days} days.</span></div>
+      ${d.error?`<div class="banner bad">${esc(d.error)}</div>`:''}
+      <div class="inline" style="margin-top:10px;gap:8px;flex-wrap:wrap"><button class="btn btn-navy btn-sm" id="bkNow" ${d.ready?'':'disabled'}>Back up now</button>
+        <button class="btn btn-line btn-sm" id="bkDl">Download full backup</button></div>
+      <p class="muted" style="margin:8px 0 0;font-size:13px">Download a copy once a week and keep it on a laptop or Google Drive. Backups are encrypted: they open only with the school's data key, so keep your saved key safe.</p></div>
+    <h3 class="h">Restore points</h3><div class="card scroll"><table><tr><th>When</th><th>Type</th><th></th></tr>
+      ${d.points.map(p=>`<tr><td>${when(p.at)}</td><td>${esc(TT[p.type]||p.type)}</td><td><button class="btn btn-line btn-sm" data-rs="${esc(p.name)}" data-at="${p.at}">Restore to this</button></td></tr>`).join('')||'<tr><td colspan="3" class="muted">No backups yet. Tap "Back up now".</td></tr>'}</table></div>
+    <div class="card"><b>Restore from a downloaded file</b><p class="muted" style="margin:4px 0 8px">Only if the online backups are gone. Uses a .spvbackup file you downloaded earlier.</p>
+      <input type="file" id="bkFile" accept=".spvbackup"><button class="btn btn-line btn-sm" id="bkUp" style="margin-left:6px">Restore from file</button></div>
+    <div class="banner warn">Restoring puts ALL school data back to that moment. Changes made after it are undone. A backup of the current data is saved first, so a restore can itself be undone.</div>`;
+  $('bkNow').onclick=async()=>{$('bkNow').disabled=true;$('bkNow').textContent='Backing up…';
+    try{const r=await post('/api/portal/backups/run',{});toast(`Backup saved: ${r.records} records (${TT[r.type]})`);show('backup')}catch(e){toast(e.message);$('bkNow').disabled=false;$('bkNow').textContent='Back up now'}};
+  $('bkDl').onclick=async()=>{try{const h={'X-Device':deviceId(),'X-Device-Label':deviceLabel(),Authorization:'Bearer '+S.token,'X-Role':S.role};
+    const r=await fetch('/api/portal/backups/download',{headers:h});if(!r.ok)throw new Error('Could not download');
+    const name=(r.headers.get('content-disposition')||'').match(/filename="([^"]+)"/)?.[1]||'spv-backup.spvbackup';
+    const a=document.createElement('a');a.href=URL.createObjectURL(await r.blob());a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),5000);toast('Downloaded. Keep it safe.')}catch(e){toast(e.message)}};
+  const sure=t=>prompt(`This puts ALL school data back to ${t}. Changes after that are undone.\n\nType RESTORE to continue.`)==='RESTORE';
+  v.querySelector('table').onclick=async e=>{const b=e.target.closest('[data-rs]');if(!b)return;if(!sure(when(Number(b.dataset.at)))){toast('Not restored');return}
+    b.disabled=true;b.textContent='Restoring…';
+    try{const r=await post('/api/portal/backups/restore',{name:b.dataset.rs,confirm:'RESTORE'});CACHE.clear();toast(`Restored ${r.records} records`);show('backup')}catch(err){toast(err.message);b.disabled=false;b.textContent='Restore to this'}};
+  $('bkUp').onclick=async()=>{const f=$('bkFile').files[0];if(!f){toast('Choose the backup file');return}if(!sure('the date in that file'))return;
+    try{const r=await api('/api/portal/backups/restore-file',{method:'POST',body:f,headers:{'Content-Type':'application/octet-stream','X-Confirm':'RESTORE'}});CACHE.clear();toast(`Restored ${r.records} records`);show('backup')}catch(e){toast(e.message)}};
 }
 };
 
@@ -1154,11 +1243,13 @@ function vanForm(x){const v=$('view'),isNew=!x;x=x||{};const can=S.vans&&S.vans.
       <h3 class="h">GPS</h3>${F('device_id','Traccar phone / tracker ID (leave empty if the driver uses SPV-Van)','text','maxlength="40"')}
       <div class="f"><label>Notes</label><textarea id="vf_notes" maxlength="300">${esc(x.notes||'')}</textarea></div>
       <button class="btn btn-navy" id="vsave">${isNew?'Add van':'Save'}</button>
-      ${!isNew&&can?'<button class="btn btn-line" id="vdel" style="color:var(--bad)">Delete this van / route</button>':''}</div>`;
+      ${!isNew&&can?'<button class="btn btn-line" id="vdel" style="color:var(--bad)">Delete this van / route</button>':''}
+      ${!isNew&&!can?'<button class="btn btn-line" id="vreq">Request delete (super admin approves)</button>':''}</div>`;
   $('bk').onclick=()=>show('vans');
   $('vsave').onclick=async()=>{const b={};['name','van_no','van_model','driver','driver_phone','licence_no','attender','attender_phone','licence_expiry','insurance_expiry','fitness_expiry','permit_expiry','puc_expiry','device_id','notes'].forEach(k=>b[k]=$('vf_'+k).value.trim());
     if($('vf_seats').value)b.seats=Number($('vf_seats').value);b.driver_phone=b.driver_phone.replace(/\D/g,'');b.attender_phone=b.attender_phone.replace(/\D/g,'');
     $('vsave').disabled=true;try{isNew?await post('/api/portal/vans',b):await api('/api/portal/vans/'+encodeURIComponent(x.id),{method:'PUT',body:JSON.stringify(b)});toast(isNew?'Van added':'Saved');show('vans');return}catch(e){toast(e.message)}$('vsave').disabled=false};
+  if($('vreq'))$('vreq').onclick=()=>askDelete('van',x.id,x.name||x.id);
   if($('vdel'))$('vdel').onclick=async()=>{if(!confirm('Delete '+x.name+'?'))return;try{await api('/api/portal/vans/'+encodeURIComponent(x.id),{method:'DELETE'});toast('Deleted');show('vans')}catch(e){toast(e.message)}};
 }
 function studentForm(x){const v=$('view'),d=S.db,isNew=!x;x=x||{class:Number(ls.get('spv-dbcls'))||1,section:'A',route:'Own'};
@@ -1178,6 +1269,7 @@ function studentForm(x){const v=$('view'),d=S.db,isNew=!x;x=x||{class:Number(ls.
       ${d.can_fee?`<label>Yearly fee (₹)</label><input id="sf_fee" inputmode="numeric" value="${x.fee_total??''}">`:''}
       <button class="btn btn-navy" id="sf_save">${isNew?'Add student':'Save changes'}</button>
       ${!isNew&&d.can_delete?'<button class="btn btn-line" id="sf_del" style="color:var(--bad)">Remove student</button>':''}
+      ${!isNew&&!d.can_delete?'<button class="btn btn-line" id="sf_req">Request removal (super admin approves)</button>':''}
     </div>`;
   const syncStop=()=>{const rid=$('sf_rt').value;$('sf_st').innerHTML=stopOpts(rid);$('sf_st').disabled=rid==='Own'};syncStop();
   $('sf_rt').onchange=syncStop;$('bk').onclick=()=>show('db');
@@ -1188,6 +1280,7 @@ function studentForm(x){const v=$('view'),d=S.db,isNew=!x;x=x||{class:Number(ls.
     $('sf_save').disabled=true;
     try{isNew?await post('/api/portal/students',b):await api('/api/portal/students/'+encodeURIComponent(x.id),{method:'PUT',body:JSON.stringify(b)});
       toast(isNew?'Student added':'Saved');ALL=null;show('db');return}catch(e){toast(e.message)}$('sf_save').disabled=false};
+  if($('sf_req'))$('sf_req').onclick=()=>askDelete('student',x.id,x.name);
   if($('sf_del'))$('sf_del').onclick=async()=>{if(!confirm(`Remove ${x.name} from the school records?`))return;
     try{await api('/api/portal/students/'+encodeURIComponent(x.id),{method:'DELETE'});toast('Removed');ALL=null;show('db')}catch(e){toast(e.message)}};
 }

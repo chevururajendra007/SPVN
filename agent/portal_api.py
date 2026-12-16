@@ -22,7 +22,9 @@ import os
 from fastapi import APIRouter, Header, HTTPException, Request
 from pydantic import BaseModel, Field
 
+import approvals
 import auth
+import backup
 import notify
 import school
 import store
@@ -58,6 +60,7 @@ def install(app):
         t0 = time.perf_counter()
         try:
             resp = await call_next(request)
+            _log_change(request, resp.status_code)
             q, dbms = store.timing()
             total = (time.perf_counter() - t0) * 1000
             resp.headers["Server-Timing"] = f"db;desc=\"{q} queries\";dur={dbms:.0f}, app;dur={total:.0f}"
@@ -85,6 +88,31 @@ def install(app):
             store.end_request(tok)
 
 
+# Changes made through the app that have no detailed log entry of their own are still recorded here.
+# High-frequency or private-only calls are skipped (GPS every few seconds, chat, push sign-up).
+_NO_LOG = ("/api/portal/trip/loc", "/api/portal/chat", "/api/portal/push", "/api/van/", "/api/auth/")
+
+
+def _log_change(request: Request, status: int):
+    try:
+        r = auth.REQUEST.get() or {}
+        who = r.get("who")
+        if request.method not in ("POST", "PUT", "DELETE") or not who or r.get("audited") or status >= 400 \
+                or request.url.path.startswith(_NO_LOG):
+            return
+        store.audit_add(f"{request.method} {_route_name(request.url.path)}", who["role"],
+                        {"by": who["phone"], "name": who["name"], "detail": {"path": request.url.path[:120]},
+                         "ip": r.get("ip", ""), "device": (r.get("label") or "")[:60]})
+    except Exception as e:
+        print(f"[audit] not recorded: {type(e).__name__}")
+
+
+def _route_name(path: str) -> str:
+    """'/api/portal/students/SPV0101' -> 'students' (the log groups by what was changed)."""
+    parts = [p for p in path.split("/")[3:] if p]
+    return "/".join(p for p in parts[:2] if not any(ch.isdigit() for ch in p)) or "portal"
+
+
 def ctx(authorization: str | None, x_role: str | None, allow: tuple, passkey: bool = True) -> dict:
     token = (authorization or "").removeprefix("Bearer ").strip()
     try:
@@ -93,6 +121,9 @@ def ctx(authorization: str | None, x_role: str | None, allow: tuple, passkey: bo
         raise HTTPException(e.status, str(e))
     if c["role"] not in allow:
         raise HTTPException(403, "You do not have access to this section.")
+    r = auth.REQUEST.get()
+    if isinstance(r, dict):
+        r["who"] = {"phone": c["phone"], "role": c["role"], "name": c.get("name") or ""}
     return c
 
 
@@ -260,6 +291,151 @@ def signout_all(body: SignOutIn, authorization: str = Header(None), x_role: str 
     except auth.AuthError as e:
         raise HTTPException(e.status, str(e))
     return {"ok": True}
+
+
+# ---------------------------------------------------------------- deletions by the admin need the super admin
+class DelReqIn(BaseModel):
+    kind: str = Field(max_length=20)
+    target: str = Field(max_length=40)
+    reason: str = Field("", max_length=300)
+
+
+class DelDecideIn(BaseModel):
+    approve: bool
+    note: str = Field("", max_length=300)
+
+
+@router.post("/api/portal/delete-requests")
+def del_request(body: DelReqIn, authorization: str = Header(None), x_role: str = Header(None)):
+    c = ctx(authorization, x_role, MGMT)
+    if body.kind == "student":
+        s = school.student(body.target)
+        if not s:
+            raise HTTPException(404, "Student not found")
+        label = f"{s['id']} · {s['name']} · Class {s['class']}"
+    elif body.kind == "van":
+        r = next((x for x in school.routes() if x["id"] == body.target), None)
+        if not r:
+            raise HTTPException(404, "Van / route not found")
+        label = f"{r['id']} · {r.get('name') or ''}"
+    else:
+        raise HTTPException(400, "Unknown request")
+    it = _err(approvals.request, body.kind, body.target, label, body.reason, c["phone"], c.get("name") or c["role"])
+    auth.audit(c["phone"], "delete_requested", {"kind": body.kind, "target": body.target, "reason": it["reason"]})
+    return it
+
+
+@router.get("/api/portal/delete-requests")
+def del_requests(authorization: str = Header(None), x_role: str = Header(None)):
+    c = ctx(authorization, x_role, MGMT)
+    mine = None if c["role"] == "superadmin" else c["phone"]
+    return {"items": approvals.items(by=mine)[:200], "kinds": approvals.KINDS, "can_decide": c["role"] == "superadmin"}
+
+
+@router.post("/api/portal/delete-requests/{rid}")
+def del_decide(rid: str, body: DelDecideIn, authorization: str = Header(None), x_role: str = Header(None)):
+    c = ctx(authorization, x_role, ("superadmin",))
+    it = _err(approvals.decide, rid, body.approve, body.note, c["phone"], c.get("name") or "Super admin")
+    auth.audit(c["phone"], "delete_approved" if body.approve else "delete_rejected",
+               {"kind": it["kind"], "target": it["target"], "requested_by": it["by"]})
+    return it
+
+
+# ---------------------------------------------------------------- backups (super admin)
+@router.get("/api/portal/backups")
+def backups(authorization: str = Header(None), x_role: str = Header(None)):
+    ctx(authorization, x_role, ("superadmin",))
+    try:
+        pts = backup.points()
+        err = None
+    except Exception as e:
+        pts, err = [], f"Backup storage could not be read ({type(e).__name__})"
+    return {"ready": backup.ready(), "last": store.get("backup:last"), "points": pts[:120],
+            "keep_days": backup.KEEP_DAYS, "error": err}
+
+
+@router.post("/api/portal/backups/run")
+def backup_now(authorization: str = Header(None), x_role: str = Header(None)):
+    c = ctx(authorization, x_role, ("superadmin",))
+    try:
+        info = backup.run("auto", by=c["phone"])
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    except Exception as e:
+        print(f"[backup] failed: {type(e).__name__}: {str(e)[:200]}")
+        raise HTTPException(502, f"Backup failed ({type(e).__name__}). Please try again.")
+    auth.audit(c["phone"], "backup_now", {k: info[k] for k in ("name", "type", "records")})
+    return info
+
+
+@router.get("/api/portal/backups/download")
+def backup_download(authorization: str = Header(None), x_role: str = Header(None)):
+    c = ctx(authorization, x_role, ("superadmin",))
+    from fastapi.responses import Response
+    name, data = backup.download()
+    auth.audit(c["phone"], "backup_download", {"bytes": len(data)})
+    return Response(data, media_type="application/octet-stream",
+                    headers={"Content-Disposition": f'attachment; filename="{name}"', "Cache-Control": "no-store"})
+
+
+class RestoreIn(BaseModel):
+    name: str = Field(max_length=80)
+    confirm: str = Field(max_length=20)
+
+
+def _after_restore(c, res, source):
+    auth.audit(c["phone"], "restore", {"source": source, "records": res["records"], "undo_point": res["undo_point"]})
+    approvals._tell_superadmins(f"SPV Portal: school data was RESTORED to "
+                                f"{time.strftime('%d %b %Y %H:%M', time.localtime(res['restored_to'] + 19800))} IST "
+                                f"by {c.get('name') or c['phone']}. If this was not expected, call the office now.")
+
+
+@router.post("/api/portal/backups/restore")
+def backup_restore(body: RestoreIn, authorization: str = Header(None), x_role: str = Header(None)):
+    c = ctx(authorization, x_role, ("superadmin",))
+    if body.confirm != "RESTORE":
+        raise HTTPException(400, "Type RESTORE to confirm")
+    try:
+        res = backup.restore(name=body.name, by=c["phone"])
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    _after_restore(c, res, body.name)
+    return res
+
+
+@router.post("/api/portal/backups/restore-file")
+async def backup_restore_file(request: Request, authorization: str = Header(None), x_role: str = Header(None),
+                              x_confirm: str = Header("")):
+    c = ctx(authorization, x_role, ("superadmin",))
+    if x_confirm != "RESTORE":
+        raise HTTPException(400, "Type RESTORE to confirm")
+    data = await request.body()
+    if not data or len(data) > 4_400_000:
+        raise HTTPException(400, "Choose the backup file (.spvbackup)")
+    try:
+        res = backup.restore(data=data, by=c["phone"])
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    _after_restore(c, res, "uploaded file")
+    return res
+
+
+# ---------------------------------------------------------------- activity log (super admin)
+@router.get("/api/portal/activity")
+def activity(days: int = 7, action: str = "", role: str = "", q: str = "",
+             authorization: str = Header(None), x_role: str = Header(None)):
+    ctx(authorization, x_role, ("superadmin",))
+    days = max(1, min(int(days or 7), 400))
+    now = time.time()
+    rows = store.audit_list(now - days * 86400, now + 60, action[:60], role[:20])
+    if q:
+        ql = q.lower().strip()
+        rows = [r for r in rows if ql in (r.get("by") or "") or ql in (r.get("name") or "").lower()
+                or ql in json.dumps(r.get("detail") or {}, ensure_ascii=False).lower()]
+    names = {m["phone"]: m["name"] for m in school.team()}
+    for r in rows:
+        r["name"] = r.get("name") or names.get(r.get("by"), "")
+    return {"items": rows[:1500], "total": len(rows), "actions": sorted({r["action"] for r in rows})}
 
 
 @router.get("/api/portal/me")
@@ -542,8 +718,23 @@ class StopsIn(BaseModel):
 @router.put("/api/portal/routes/{rid}/stops")
 def save_stops(rid: str, body: StopsIn, authorization: str = Header(None), x_role: str = Header(None)):
     c = ctx(authorization, x_role, EDITORS)
-    r = _err(school.save_stops, rid, body.stops, c["phone"])
+    stops, held = body.stops, []
+    if c["role"] == "admin":  # the admin can't delete stops: removals wait for the super admin
+        cur = next((x for x in school.routes() if x["id"] == rid), None)
+        if cur:
+            keep = {str(x.get("id") or "") for x in body.stops if isinstance(x, dict)}
+            held = [x for x in cur["stops"] if x["id"] not in keep]
+            stops = list(body.stops) + held
+    r = _err(school.save_stops, rid, stops, c["phone"])
     auth.audit(c["phone"], "bus_stops", {"route": rid, "stops": len(r["stops"])})
+    if held:
+        try:
+            approvals.request("stops", rid, f"{r.get('name') or rid}: " + ", ".join(x["name"] for x in held)[:100],
+                              "Removed in the bus stop editor", c["phone"], c.get("name") or "Admin",
+                              {"stop_ids": sorted(x["id"] for x in held)})
+        except ValueError:
+            pass  # already waiting
+        r = dict(r, held_for_approval=[x["name"] for x in held])
     return r
 
 
@@ -834,7 +1025,23 @@ def chat(body: ChatIn, authorization: str = Header(None), x_role: str = Header(N
     return {"reply": role_chat(c, body.message, body.history[-8:])}
 
 
-# ---------------------------------------------------------------- scheduled job (Vercel Cron, daily)
+# ---------------------------------------------------------------- scheduled jobs (Vercel Cron, daily)
+@router.get("/api/cron/backup")
+def cron_backup(authorization: str = Header(None)):
+    secret = os.getenv("CRON_SECRET", "")
+    if not secret or not hmac.compare_digest(authorization or "", f"Bearer {secret}"):
+        raise HTTPException(401, "cron only")
+    try:
+        info = backup.run("auto", by="cron")
+    except Exception as e:
+        print(f"[backup] nightly backup FAILED: {type(e).__name__}: {str(e)[:200]}")
+        store.set("backup:failed", {"at": time.time(), "error": type(e).__name__})
+        raise HTTPException(500, "backup failed")
+    store.delete("backup:failed")
+    return info
+
+
+
 @router.get("/api/cron/fee-reminders")
 def cron_fee(authorization: str = Header(None)):
     secret = os.getenv("CRON_SECRET", "")

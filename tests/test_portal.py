@@ -514,6 +514,14 @@ def test_bus_stops_and_student_area_stop_and_parent_eta(client):
     r = client.put(f"/api/portal/routes/{rid}/stops", headers=a, json={"stops": [
         {"name": "School gate", "lat": 14.0400, "lon": 79.9800},
         {"name": "NCR Nagar", "lat": 14.0600, "lon": 79.9900}]}).json()
+    # the admin can't delete: the old stops stay until the super admin approves their removal
+    old = [x for x in r["stops"] if x["name"] not in ("School gate", "NCR Nagar")]
+    assert [s["name"] for s in r["stops"]][:2] == ["School gate", "NCR Nagar"] and old and r["held_for_approval"]
+    sa, _ = login(client, PRINCIPAL, "superadmin")
+    req = next(x for x in client.get("/api/portal/delete-requests", headers=sa).json()["items"]
+               if x["kind"] == "stops" and x["status"] == "pending")
+    assert client.post(f"/api/portal/delete-requests/{req['id']}", headers=sa, json={"approve": True}).json()["status"] == "approved"
+    r = next(x for x in client.get("/api/portal/routes", headers=sa).json()["routes"] if x["id"] == rid)
     assert [s["name"] for s in r["stops"]] == ["School gate", "NCR Nagar"] and r["stops"][1]["id"]
     stop_id = r["stops"][1]["id"]
     t, _ = login(client, TEACHER_PHONE, "teacher")
@@ -1013,3 +1021,115 @@ def test_data_key_can_be_replaced_without_losing_data(client, monkeypatch):
     assert new["kid"] == 2 and store._open("spv:t", new) == {"a": 2}
     monkeypatch.delenv("DATA_KEY_2")
     store._aeads.clear()
+
+
+def test_new_key_any_letter_case_and_bad_value_is_safe(monkeypatch):
+    """Owner typed 'Data_Key_2'; a mistyped value must never take the app down."""
+    import base64, secrets as _s
+    import store
+    monkeypatch.setenv("DATA_KEY", base64.urlsafe_b64encode(_s.token_bytes(32)).decode().rstrip("="))
+    monkeypatch.setenv("Data_Key_2", base64.urlsafe_b64encode(_s.token_bytes(32)).decode().rstrip("="))
+    store._aeads.clear()
+    assert store.current_kid() == 2 and store.key2_problem() is None
+    monkeypatch.setenv("Data_Key_2", "oops-not-a-key")
+    store._aeads.clear()
+    assert store.current_kid() == 1 and "not a valid key" in store.key2_problem()
+    monkeypatch.delenv("Data_Key_2")
+    store._aeads.clear()
+
+
+
+def test_admin_deletes_need_superadmin_approval_and_activity_log(client):
+    """Admin can only REQUEST deletions; the super admin approves; everything shows in the activity log."""
+    import school
+    a, _ = login(client, DUAL_PHONE, "admin")
+    sid = next(s["id"] for s in school.students() if s["phone"] not in (PARENT_A, DUAL_PHONE, PRINCIPAL))
+    assert client.delete(f"/api/portal/students/{sid}", headers=a).status_code == 403          # no direct delete
+    assert client.post("/api/portal/delete-requests", headers=a, json={"kind": "student", "target": sid, "reason": ""}).status_code == 400
+    req = client.post("/api/portal/delete-requests", headers=a, json={"kind": "student", "target": sid, "reason": "Left the school"}).json()
+    assert req["status"] == "pending"
+    assert client.post("/api/portal/delete-requests", headers=a, json={"kind": "student", "target": sid, "reason": "again"}).status_code == 400
+    assert client.post(f"/api/portal/delete-requests/{req['id']}", headers=a, json={"approve": True}).status_code == 403
+    p, _ = login(client, PRINCIPAL, "principal")
+    assert client.post(f"/api/portal/delete-requests/{req['id']}", headers=p, json={"approve": True}).status_code == 403
+    assert school.student(sid)                                                               # still there
+    sa, _ = login(client, PRINCIPAL, "superadmin")
+    assert client.post(f"/api/portal/delete-requests/{req['id']}", headers=sa, json={"approve": True}).json()["status"] == "approved"
+    assert not school.student(sid)
+    assert client.post(f"/api/portal/delete-requests/{req['id']}", headers=sa, json={"approve": True}).status_code == 400  # once only
+    # a rejected request deletes nothing
+    sid2 = next(s["id"] for s in school.students() if s["phone"] not in (PARENT_A, DUAL_PHONE, PRINCIPAL))
+    r2 = client.post("/api/portal/delete-requests", headers=a, json={"kind": "student", "target": sid2, "reason": "test"}).json()
+    client.post(f"/api/portal/delete-requests/{r2['id']}", headers=sa, json={"approve": False, "note": "keep"})
+    assert school.student(sid2)
+    # activity log: super admin only, shows who did what
+    assert client.get("/api/portal/activity", headers=p).status_code == 403
+    assert client.get("/api/portal/activity", headers=a).status_code == 403
+    log = client.get("/api/portal/activity?days=1", headers=sa).json()["items"]
+    acts = {x["action"] for x in log}
+    assert {"delete_requested", "delete_approved", "delete_rejected", "login"} <= acts
+    x = next(x for x in log if x["action"] == "delete_requested")
+    assert x["by"] == DUAL_PHONE and x["role"] == "admin" and x["detail"]["reason"]
+    # a change without its own log entry is still recorded
+    client.post("/api/portal/homework", headers=login(client, TEACHER_PHONE, "teacher")[0],
+                json={"subject": "Maths", "text": "Page 10"})
+    assert any(x["action"].startswith("POST homework") or x["action"] == "homework" for x in
+               client.get("/api/portal/activity?days=1", headers=sa).json()["items"])
+
+
+def test_incremental_backups_and_restore(client, tmp_path, monkeypatch):
+    """Full copy, then changes only; restore any point (also deleted records come back); undo a restore;
+    restore from a downloaded file; only the super admin can do any of it."""
+    import time as _t
+    import backup, school, store
+    monkeypatch.setenv("SPV_BACKUP_DIR", str(tmp_path))
+    sa, _ = login(client, PRINCIPAL, "superadmin")
+    p, _ = login(client, PRINCIPAL, "principal")
+    assert client.post("/api/portal/backups/run", headers=p).status_code == 403
+    _t.sleep(1.1)  # backups overlap by 1 s on purpose; keep the test's own setup out of that window
+    first = client.post("/api/portal/backups/run", headers=sa).json()
+    assert first["type"] == "full" and first["records"] > 5
+    sid = school.students()[0]["id"]
+    name0 = school.student(sid)["name"]
+    school.update_student(sid, {"name": "Changed Name"}, "test", True)
+    _t.sleep(1.1)
+    second = client.post("/api/portal/backups/run", headers=sa).json()
+    assert second["type"] == "inc"
+    if store.backend() == "postgres":  # only Postgres knows what changed: a handful of records, not all
+        assert second["records"] < first["records"] // 2, (second, first)
+    gone = school.students()[1]["id"]
+    school.delete_student(gone, "test")
+    _t.sleep(1.1)
+    third = client.post("/api/portal/backups/run", headers=sa).json()
+    pts = client.get("/api/portal/backups", headers=sa).json()["points"]
+    assert [x["type"] for x in pts][:3] == ["inc", "inc", "full"]
+    # restore to the first (full) point: name back, deleted student back
+    assert client.post("/api/portal/backups/restore", headers=sa, json={"name": first["name"], "confirm": "nope"}).status_code == 400
+    _t.sleep(1.1)
+    r = client.post("/api/portal/backups/restore", headers=sa, json={"name": first["name"], "confirm": "RESTORE"}).json()
+    assert school.student(sid)["name"] == name0 and school.student(gone)
+    # undo the restore with the automatic pre-restore copy
+    _t.sleep(1.1)
+    client.post("/api/portal/backups/restore", headers=sa, json={"name": r["undo_point"], "confirm": "RESTORE"})
+    assert school.student(sid)["name"] == "Changed Name" and not school.student(gone)
+    # restore to the middle point (an incremental): name changed, student still there
+    _t.sleep(1.1)
+    client.post("/api/portal/backups/restore", headers=sa, json={"name": second["name"], "confirm": "RESTORE"})
+    assert school.student(sid)["name"] == "Changed Name" and school.student(gone)
+    # downloaded file restores everything, and is useless without the data key
+    f = client.get("/api/portal/backups/download", headers=sa)
+    assert f.status_code == 200 and f.content[:5] in (b"SPVB1", b"SPVB0") and b"Changed Name" not in f.content
+    school.update_student(sid, {"name": "After Download"}, "test", True)
+    _t.sleep(1.1)
+    client.post("/api/portal/backups/restore-file", headers=dict(sa, **{"X-Confirm": "RESTORE"}), content=f.content)
+    assert school.student(sid)["name"] == "Changed Name"
+    assert client.post("/api/portal/backups/restore-file", headers=dict(sa, **{"X-Confirm": "RESTORE"}),
+                       content=b"junk").status_code == 400
+    # retention: a full copy that kept daily changes depend on is never deleted
+    t = backup.target()
+    old = lambda d, k: _t.strftime("%Y%m%d-%H%M%S", _t.gmtime(_t.time() - d * 86400)) + f"-{k}.bin"
+    for n in (old(60, "full"), old(40, "full"), old(35, "inc"), old(29, "inc")):
+        t.put(n, b"x")
+    backup._prune(t)
+    left = set(t.list())
+    assert old(60, "full") not in left and old(40, "full") in left and old(29, "inc") in left
