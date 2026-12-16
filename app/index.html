@@ -284,10 +284,10 @@ const TABS={
   driver:[['trip','🚐 Trip · ట్రిప్']],
   parent:[['home','🏠 My children'],['van','🚐 Van'],['ask','💬 Ask SPV']],
   teacher:[['attendance','✅ Attendance'],['homework','📚 Homework'],['lessons','📷 Lesson scan'],['practicals','🧪 Practicals'],['students','🔎 My class'],['circulars','📄 Circulars'],['messages','💬 WhatsApp'],['routes','🚐 Bus routes'],['ask','🤖 Ask SPV']],
-  superadmin:[['dash','📊 Dashboard'],['trip','🚐 Trip mode'],['fees','💰 Fees'],['db','🗂️ Students'],['team','🔑 Roles & data'],['search','🔎 Search'],['routes','🚐 Bus routes'],['practicals','🧪 Practicals'],['lessons','📷 Lesson scan'],['circulars','📄 Circulars'],['updates','📢 Parent updates'],['attendance','✅ Attendance'],['messages','💬 WhatsApp'],['ask','🤖 Ask SPV']],
-  principal:[['dash','📊 Dashboard'],['trip','🚐 Trip mode'],['fees','💰 Fees'],['db','🗂️ Students'],['search','🔎 Search'],['routes','🚐 Bus routes'],['practicals','🧪 Practicals'],['lessons','📷 Lesson scan'],['circulars','📄 Circulars'],['updates','📢 Parent updates'],['attendance','✅ Attendance'],['team','👥 Team'],['ask','🤖 Ask SPV']],
-  correspondent:[['dash','📊 Dashboard'],['trip','🚐 Trip mode'],['fees','💰 Fees'],['db','🗂️ Students'],['search','🔎 Search'],['routes','🚐 Bus routes'],['practicals','🧪 Practicals'],['lessons','📷 Lesson scan'],['circulars','📄 Circulars'],['updates','📢 Parent updates'],['attendance','✅ Attendance'],['team','👥 Team'],['ask','🤖 Ask SPV']],
-  admin:[['fees','💰 Fee entry'],['db','🗂️ Students'],['updates','📢 Parent updates'],['dash','📊 Dashboard'],['search','🔎 Search'],['messages','💬 WhatsApp'],['routes','🚐 Bus routes'],['circulars','📄 Circulars'],['team','👥 Team'],['ask','🤖 Ask SPV']]
+  superadmin:[['dash','📊 Dashboard'],['trip','🚐 Trip mode'],['fees','💰 Fees'],['db','🗂️ Students'],['team','🔑 Roles & data'],['desk','📅 Front desk'],['search','🔎 Search'],['routes','🚐 Bus routes'],['vans','🪪 Vans & drivers'],['practicals','🧪 Practicals'],['lessons','📷 Lesson scan'],['circulars','📄 Circulars'],['updates','📢 Parent updates'],['attendance','✅ Attendance'],['messages','💬 WhatsApp'],['ask','🤖 Ask SPV']],
+  principal:[['dash','📊 Dashboard'],['trip','🚐 Trip mode'],['fees','💰 Fees'],['db','🗂️ Students'],['desk','📅 Front desk'],['search','🔎 Search'],['routes','🚐 Bus routes'],['vans','🪪 Vans & drivers'],['practicals','🧪 Practicals'],['lessons','📷 Lesson scan'],['circulars','📄 Circulars'],['updates','📢 Parent updates'],['attendance','✅ Attendance'],['team','👥 Team'],['ask','🤖 Ask SPV']],
+  correspondent:[['dash','📊 Dashboard'],['trip','🚐 Trip mode'],['fees','💰 Fees'],['db','🗂️ Students'],['desk','📅 Front desk'],['search','🔎 Search'],['routes','🚐 Bus routes'],['vans','🪪 Vans & drivers'],['practicals','🧪 Practicals'],['lessons','📷 Lesson scan'],['circulars','📄 Circulars'],['updates','📢 Parent updates'],['attendance','✅ Attendance'],['team','👥 Team'],['ask','🤖 Ask SPV']],
+  admin:[['fees','💰 Fee entry'],['db','🗂️ Students'],['updates','📢 Parent updates'],['dash','📊 Dashboard'],['desk','📅 Front desk'],['search','🔎 Search'],['messages','💬 WhatsApp'],['routes','🚐 Bus routes'],['vans','🪪 Vans & drivers'],['circulars','📄 Circulars'],['team','👥 Team'],['ask','🤖 Ask SPV']]
 };
 let S={token:ls.get('spv-token'),role:ls.get('spv-role'),phone:null,me:null,tab:null,chat:[],timer:null};
 let map=null,layer=null;
@@ -296,7 +296,21 @@ function toast(t){const d=document.createElement('div');d.className='toast';d.te
 function deviceId(){let d=ls.get('spv-device');if(!d||d.length<32){const a=new Uint8Array(24);(window.crypto||{}).getRandomValues?crypto.getRandomValues(a):a.forEach((_,i)=>a[i]=Math.random()*256);
   d=[...a].map(x=>x.toString(16).padStart(2,'0')).join('');ls.set('spv-device',d)}return d}
 function deviceLabel(){const u=navigator.userAgent;return ((/Android/.test(u)?'Android':/iPhone|iPad/.test(u)?'iPhone':/Windows/.test(u)?'Windows PC':/Mac/.test(u)?'Mac':'Device')+' · '+(/Edg\//.test(u)?'Edge':/Chrome\//.test(u)?'Chrome':/Firefox\//.test(u)?'Firefox':/Safari\//.test(u)?'Safari':'Browser'))}
+// Fast tabs: GET answers are kept for 2 minutes and shown at once; a fresh copy loads in the background
+// and the screen updates quietly. Any change (POST/PUT/DELETE) clears the cache.
+const CACHE=new Map(),QUIET=['dash','home','vans','fees','circulars','updates','messages','team','practicals','lessons','van'];
 async function api(path,opt={}){
+  const get=!opt.method||opt.method==='GET',key=(S.role||'')+'|'+path;
+  if(!get)CACHE.clear();
+  if(get&&!opt.fresh){const c=CACHE.get(key);
+    if(c&&Date.now()-c.at<120000){if(Date.now()-c.at>5000&&!c.busy){c.busy=true;const tab=S.tab;
+        apiFetch(path,opt).then(d=>{const same=JSON.stringify(d)===JSON.stringify(c.data);CACHE.set(key,{at:Date.now(),data:d});
+          const typing=document.activeElement&&/INPUT|SELECT|TEXTAREA/.test(document.activeElement.tagName);
+          if(!same&&S.tab===tab&&QUIET.includes(tab)&&!typing){const v=$('view'),y=v.scrollTop;Promise.resolve(VIEWS[tab](v)).then(()=>v.scrollTop=y).catch(()=>{})}}).catch(()=>{c.busy=false})}
+      return JSON.parse(JSON.stringify(c.data))}}
+  const d=await apiFetch(path,opt);if(get)CACHE.set(key,{at:Date.now(),data:d});return d}
+function prefetch(paths){paths.forEach(p=>{if(!CACHE.has((S.role||'')+'|'+p))api(p).catch(()=>{})})}
+async function apiFetch(path,opt={}){
   const h=Object.assign({'Content-Type':'application/json','X-Device':deviceId(),'X-Device-Label':deviceLabel()},opt.headers||{});
   if(S.token)h.Authorization='Bearer '+S.token; if(S.role)h['X-Role']=S.role;
   const r=await fetch(path,Object.assign({},opt,{headers:h,cache:'no-store'}));
@@ -380,7 +394,7 @@ async function passkeyStep(kind,msg){
     }catch(e){$('err5').textContent=e.name==='NotAllowedError'?'Cancelled or not recognised. Please try again.':e.message}$('pkBtn').disabled=false};
   $('pkOut').onclick=()=>{$('stepPk').classList.add('hidden');if(S.roles&&S.roles.length>1){$('stepRole').classList.remove('hidden');ls.del('spv-role')}else logout()};
 }
-function logout(){clearInterval(S.timer);if(TRIP.on)tripLocalStop();ls.del('spv-token');ls.del('spv-role');S={token:null,role:null,chat:[]};
+function logout(){CACHE.clear();clearInterval(S.timer);if(TRIP.on)tripLocalStop();ls.del('spv-token');ls.del('spv-role');S={token:null,role:null,chat:[]};
   $('main').classList.add('hidden');$('login').classList.remove('hidden');
   ['stepOtp','stepRole','stepWa','stepPk'].forEach(i=>$(i).classList.add('hidden'));$('stepPhone').classList.remove('hidden')}
 $('logout').onclick=logout;
@@ -400,6 +414,9 @@ async function enter(role){
   if(VAN){S.me.roles=S.me.roles.filter(x=>VAN_ROLES.includes(x.role));sel.classList.toggle('hidden',S.me.roles.length<2)}
   S.me.roles.forEach(x=>{const o=document.createElement('option');o.value=x.role;o.textContent=ROLE[x.role].n;o.selected=x.role===S.role;sel.appendChild(o)});
   sel.onchange=()=>{S.chat=[];enter(sel.value)};
+  const PF={superadmin:['/api/portal/dashboard','/api/portal/routes','/api/portal/vans','/api/portal/students'],principal:['/api/portal/dashboard','/api/portal/routes','/api/portal/vans','/api/portal/students'],
+    correspondent:['/api/portal/dashboard','/api/portal/routes','/api/portal/vans','/api/portal/students'],admin:['/api/portal/dashboard','/api/portal/students','/api/portal/vans','/api/portal/routes']};
+  setTimeout(()=>prefetch(PF[S.role]||[]),300);
   if(VAN){$('tabs').innerHTML='';$('tabs').classList.add('hidden');if(ls.get('spv-trip'))tripResume();return show('trip')}
   $('tabs').innerHTML='';TABS[S.role].forEach(([k,l])=>{const b=document.createElement('button');b.textContent=l;b.dataset.t=k;b.onclick=()=>show(k);$('tabs').appendChild(b)});
   if(['driver','superadmin','principal','correspondent'].includes(S.role)&&ls.get('spv-trip')){tripResume();if(TABS[S.role].some(x=>x[0]==='trip'))return show('trip')}
@@ -488,6 +505,20 @@ function tripPaint(){const box=$('tripbox');if(!box)return;const f=TRIP.fix,ago_
       <div><small>Battery</small><b>${TRIP.batt!=null?TRIP.batt+'%'+(TRIP.charging?' ⚡':''):'—'}</b></div></div>
     <button class="tripbtn end" id="tend">■ END TRIP<small>ట్రిప్ ముగించండి</small></button>`;
   $('tend').onclick=()=>{if(confirm('End this trip? Parents will stop seeing the van.'))tripStop()}}
+// ---- free phone alerts (Web Push) for homework, attendance and school news
+function b64uToBytes(s){s=s.replace(/-/g,'+').replace(/_/g,'/');const r=atob(s+'='.repeat((4-s.length%4)%4));return Uint8Array.from(r,c=>c.charCodeAt(0))}
+const pushOK=()=>'serviceWorker'in navigator&&'PushManager'in window&&'Notification'in window;
+async function enableAlerts(btn){if(!pushOK())return toast('This phone/browser does not support alerts. On iPhone: Share → Add to Home Screen, then open the app from there.');
+  try{if(btn)btn.disabled=true;const perm=await Notification.requestPermission();if(perm!=='granted'){toast('Alerts are blocked. Allow notifications for this site in Chrome settings.');return}
+    const reg=await navigator.serviceWorker.ready;const {key}=await api('/api/push/key',{fresh:true});
+    let sub=await reg.pushManager.getSubscription();if(!sub)sub=await reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:b64uToBytes(key)});
+    await post('/api/portal/push',{subscription:sub.toJSON(),label:deviceLabel()});S.me.push_devices=(S.me.push_devices||0)+1;ls.set('spv-alerts','on');
+    toast('🔔 Alerts are ON for this phone');const c=$('alertsCard');if(c)c.remove()}
+  catch(e){toast('Could not turn on alerts: '+e.message)}finally{if(btn)btn.disabled=false}}
+function alertsCard(){if(!pushOK()||ls.get('spv-alerts')==='on'&&Notification.permission==='granted')return '';
+  return `<div class="card" id="alertsCard" style="border-left:5px solid var(--turmeric)"><b>🔔 Get alerts on this phone · ఫోన్‌లో అలర్ట్స్</b>
+    <p class="muted" style="margin:4px 0 10px">Homework, absent alerts and school news arrive automatically as phone notifications. Free, no SMS.</p>
+    <button class="btn btn-gold btn-sm" onclick="enableAlerts(this)">Turn on alerts</button></div>`}
 function shrinkImage(file){return new Promise((ok,bad)=>{const img=new Image(),u=URL.createObjectURL(file);img.onload=()=>{const m=1600,k=Math.min(1,m/Math.max(img.width,img.height));
   const c=document.createElement('canvas');c.width=Math.round(img.width*k);c.height=Math.round(img.height*k);c.getContext('2d').drawImage(img,0,0,c.width,c.height);URL.revokeObjectURL(u);ok(c.toDataURL('image/jpeg',.8))};
   img.onerror=()=>bad(new Error('Could not read the photo'));img.src=u})}
@@ -500,6 +531,44 @@ function markSent(a){const id=a.dataset.mid;if(id)post(`/api/portal/outbox/${enc
 
 // ---------------------------------------------------------------- views
 const VIEWS={
+async desk(v){let st=ls.get('spv-desk')||'new';
+  const draw=async()=>{const d=await api('/api/portal/frontdesk'+(st==='all'?'':'?status='+st));
+    const kc={admission:'warn',visit:'good',teacher:'mute',principal:'mute',other:'mute'};
+    v.innerHTML=`<h2 class="h">Front desk</h2><p class="muted" style="margin-bottom:10px">Admission enquiries and visit requests from the website, and meetings parents book in the portal.</p>
+      <div class="chips">${[['new','New'],['confirmed','Confirmed'],['done','Done'],['all','All']].map(([k,l])=>`<button data-st="${k}" style="${k===st?'background:var(--ink-700);color:#fff':''}">${l}${d.counts[k]!=null?' · '+d.counts[k]:''}</button>`).join('')}</div>
+      ${d.items.map(x=>`<div class="card"><div class="inline" style="justify-content:space-between"><b style="font-family:var(--head);font-size:1.08rem">${esc(x.name)}</b><span class="chip ${kc[x.kind]||'mute'}">${esc(d.kinds[x.kind])}</span></div>
+        <div class="muted">${new Date(x.at*1000).toLocaleString('en-IN',{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'})} · from ${esc(x.from)}${x.status!=='new'?' · <b>'+esc(x.status)+'</b>'+(x.by?' by '+esc(x.by):''):''}</div>
+        ${x.date?`<div class="kv"><span>Preferred</span><b>${new Date(x.date).toLocaleDateString('en-IN',{weekday:'short',day:'numeric',month:'short'})}${x.slot?' · '+esc(x.slot):''}</b></div>`:''}
+        ${x.child||x.cls?`<div class="kv"><span>Child</span><b>${esc(x.child||'—')}${x.cls?' · '+esc(x.cls):''}</b></div>`:''}
+        ${x.msg?`<p style="margin:6px 0">${esc(x.msg)}</p>`:''}${x.note?`<p class="muted">Note: ${esc(x.note)}</p>`:''}
+        <div class="inline" style="margin-top:8px"><a class="btn btn-line btn-sm" href="tel:+91${esc(x.phone)}">📞 ${esc(x.phone)}</a><a class="btn btn-wa btn-sm" target="_blank" rel="noopener" href="https://wa.me/91${esc(x.phone)}?text=${encodeURIComponent('Namaste '+x.name+', this is Sri Pragathi Vidyaniketan, Kota, about your '+d.kinds[x.kind].toLowerCase()+'.')}">WhatsApp</a>
+          ${x.status==='new'?`<button class="btn btn-navy btn-sm" data-do="confirmed" data-id="${x.id}">✓ Confirm</button><button class="btn btn-line btn-sm" data-do="declined" data-id="${x.id}">Decline</button>`:''}
+          ${x.status!=='done'?`<button class="btn btn-line btn-sm" data-do="done" data-id="${x.id}">Mark done</button>`:''}</div></div>`).join('')||'<p class="muted">Nothing here.</p>'}`;
+    v.querySelectorAll('[data-st]').forEach(b=>b.onclick=()=>{st=b.dataset.st;ls.set('spv-desk',st);draw()});
+    v.querySelectorAll('[data-do]').forEach(b=>b.onclick=async()=>{const note=b.dataset.do==='done'?'':(prompt(b.dataset.do==='confirmed'?'Note for the parent (optional), e.g. "Meet in the principal\'s room"':'Reason (optional)')||'');
+      try{await post('/api/portal/frontdesk/'+b.dataset.id,{status:b.dataset.do,note});toast('Updated'+(b.dataset.do==='confirmed'?' · parent informed':''));draw()}catch(e){toast(e.message)}})};
+  await draw();
+},
+
+async vans(v){const d=await api('/api/portal/vans');S.vans=d;
+  const DOCS=[['licence_expiry','Licence'],['insurance_expiry','Insurance'],['fitness_expiry','Fitness'],['permit_expiry','Permit'],['puc_expiry','PUC']];
+  const chip=(r,k,l)=>{if(!r[k])return `<span class="chip mute">${l}: —</span>`;const left=Math.round((new Date(r[k])-new Date(new Date().toDateString()))/864e5);
+    return `<span class="chip ${left<0?'bad':left<=30?'warn':'good'}" title="${esc(r[k])}">${l}: ${left<0?'expired':left<=30?left+' days':new Date(r[k]).toLocaleDateString('en-IN',{month:'short',year:'numeric'})}</span>`};
+  v.innerHTML=`<h2 class="h">Vans & drivers</h2>
+    ${d.alerts.length?`<div class="banner bad"><b>Documents to renew:</b><br>${d.alerts.map(a=>`${esc(a.name)}: ${esc(a.what)} ${a.days_left<0?'expired on':'expires on'} ${esc(a.date)}`).join('<br>')}</div>`:''}
+    <div class="inline" style="margin-bottom:12px"><button class="btn btn-gold btn-sm" id="vadd">+ Add van / route</button><span class="muted">Driver mobile here = login for the SPV-Van app.</span></div>
+    ${d.vans.map(r=>`<div class="card"><div class="inline" style="justify-content:space-between"><b style="font-family:var(--head);font-size:1.15rem;color:var(--ink-800)">${esc(r.name)}</b><span class="chip mute">${r.students} students${r.seats?' / '+r.seats+' seats':''}</span></div>
+      <div class="kv"><span>Van</span><b>${esc(r.van_no||'—')}${r.van_model?' · '+esc(r.van_model):''}</b></div>
+      <div class="kv"><span>Driver</span><b>${esc(r.driver||'—')}${r.driver_phone?` · <a href="tel:+91${esc(r.driver_phone)}">${esc(r.driver_phone)}</a>`:''}</b></div>
+      <div class="kv"><span>Attender</span><b>${esc(r.attender||'—')}${r.attender_phone?` · <a href="tel:+91${esc(r.attender_phone)}">${esc(r.attender_phone)}</a>`:''}</b></div>
+      <div class="kv"><span>GPS phone</span><b>${esc(r.device_id||'SPV-Van trip mode')}</b></div>
+      <div class="chips">${DOCS.map(([k,l])=>chip(r,k,l)).join('')}</div>
+      ${r.seats&&r.students>r.seats?`<div class="banner bad">More students (${r.students}) than seats (${r.seats}).</div>`:''}
+      <button class="btn btn-line btn-sm" data-ved="${esc(r.id)}">✏️ Edit</button></div>`).join('')}`;
+  $('vadd').onclick=()=>vanForm(null);
+  v.querySelectorAll('[data-ved]').forEach(b=>b.onclick=()=>vanForm(d.vans.find(x=>x.id===b.dataset.ved)));
+},
+
 async trip(v){const d=await api('/api/portal/trip');
   if(!d.routes.length){v.innerHTML='<div class="banner warn">No route is linked to your mobile number. Ask the school office to add you as driver in Bus routes.</div>';return}
   const keep=TRIP.on?TRIP.rid:(ls.get('spv-trip-pick')||d.routes[0].id);TRIP.pick=d.routes.find(r=>r.id===keep)||d.routes[0];
@@ -519,7 +588,15 @@ async trip(v){const d=await api('/api/portal/trip');
 // ---------- parent
 async home(v){
   const d=await api('/api/portal/parent');
-  v.innerHTML=statusBanners()+`<h2 class="h">My children · <span class="te">నా పిల్లలు</span></h2>`+d.children.map(k=>{
+  const today=new Date(),min=new Date(today.getTime()+864e5).toISOString().slice(0,10),max=new Date(today.getTime()+60*864e5).toISOString().slice(0,10);
+  const appts=(d.appointments||[]).filter(a=>['teacher','principal','visit'].includes(a.kind));
+  const book=`<details class="card" id="bookCard"><summary><b>📅 Meet the class teacher or principal · ఉపాధ్యాయులను కలవండి</b></summary>
+    <div class="f" style="margin-top:10px"><label>Meet</label><select id="bk_k"><option value="teacher">Class teacher</option><option value="principal">Principal</option></select>
+      <div class="grid2"><div class="f"><label>Date</label><input id="bk_d" type="date" min="${min}" max="${max}"></div><div class="f"><label>Time</label><select id="bk_s"><option>Morning 9–11</option><option>Midday 11–1</option><option>Afternoon 2–4</option></select></div></div>
+      <label>About (optional)</label><input id="bk_m" maxlength="300" placeholder="e.g. Maths progress">
+      <button class="btn btn-navy" id="bk_go">Request meeting</button></div>
+    ${appts.length?`<div style="margin-top:10px">${appts.map(a=>`<div class="kv"><span>${a.kind==='principal'?'Principal':a.kind==='teacher'?'Class teacher':'Visit'} · ${esc(a.date)} ${esc(a.slot||'')}</span><span class="chip ${a.status==='confirmed'?'good':a.status==='declined'?'bad':'mute'}">${esc(a.status==='new'?'waiting':a.status)}</span></div>`).join('')}</div>`:''}</details>`;
+  v.innerHTML=statusBanners()+alertsCard()+`<h2 class="h">My children · <span class="te">నా పిల్లలు</span></h2>`+d.children.map(k=>{
     const a=k.attendance,today=a.today==='P'?'<span class="chip good">Present today</span>':a.today==='A'?'<span class="chip bad">Absent today</span>':'<span class="chip mute">Today not marked</span>';
     const exams=Object.keys(k.marks||{});const subs=exams.length?Object.keys(k.marks[exams[0]]):[];
     return `<div class="card">
@@ -540,7 +617,10 @@ async home(v){
       ${k.lessons&&k.lessons.length?`<h3 class="h">📖 Lesson notes</h3>${k.lessons.map(l=>`<details class="item"><summary><b>${esc(l.subject)}: ${esc(l.title)}</b> <small>${esc(l.date)}</small></summary><p>${esc(l.summary)}</p></details>`).join('')}`:''}
       <h3 class="h">Homework</h3>${k.homework.map(h=>`<div class="item"><small>${esc(h.date)} · ${esc(h.subject)} · ${esc(h.by)}</small><p>${esc(h.text)}</p></div>`).join('')||'<p class="muted">No homework posted yet.</p>'}
     </div>`}).join('')+
-    `<h3 class="h">School updates</h3><div class="card">${d.updates.map(u=>`<div class="item"><small>${esc(u.date)} · ${esc(u.from)}</small><p>${esc(u.text)}</p></div>`).join('')||'<p class="muted">No updates yet.</p>'}</div>`;
+    book+`<h3 class="h">School updates</h3><div class="card">${d.updates.map(u=>`<div class="item"><small>${esc(u.date)} · ${esc(u.from)}</small><p>${esc(u.text)}</p></div>`).join('')||'<p class="muted">No updates yet.</p>'}</div>`;
+  $('bk_go').onclick=async()=>{const b={kind:$('bk_k').value,date:$('bk_d').value,slot:$('bk_s').value,msg:$('bk_m').value.trim()};
+    if(!b.date)return toast('Choose a date');$('bk_go').disabled=true;
+    try{await post('/api/portal/frontdesk',b);toast('Request sent. The school will confirm.');show('home')}catch(e){toast(e.message);$('bk_go').disabled=false}};
 },
 async van(v){return VIEWS.routes(v)},
 
@@ -572,7 +652,7 @@ async attendance(v){
 },
 async homework(v){
   const d=await api('/api/portal/class');
-  v.innerHTML=`<h2 class="h">Homework · Class ${d.class}</h2><div class="card f">
+  v.innerHTML=(S.role==='teacher'?alertsCard():'')+`<h2 class="h">Homework · Class ${d.class}</h2><div class="card f">
     <select id="hwSub">${['English','Telugu','Hindi','Maths','Science','Social','Other'].map(s=>`<option>${s}</option>`).join('')}</select>
     <textarea id="hwText" placeholder="Write today's homework…" maxlength="1500"></textarea>
     <button class="btn btn-navy" id="hwPost">Post & send to parents</button><div id="hwRes"></div></div>
@@ -604,6 +684,7 @@ async dash(v){
       <div class="tile"><small>Attendance today</small><b>${a.pct??'—'}${a.pct!=null?'%':''}</b><em>${a.marked}/${a.total_classes} classes marked</em></div>
       <div class="tile"><small>Fees collected</small><b>${f.pct}%</b><em>${rs(f.paid)} of ${rs(f.total)}</em></div>
       <div class="tile warm"><small>Collected today</small><b>${rs(f.collection.today.total)}</b><em>${f.collection.today.count} receipts${f.pending?` · ${f.pending} awaiting approval`:''}</em></div>
+      <div class="tile" style="cursor:pointer" onclick="show('desk')"><small>Front desk</small><b>${(d.frontdesk||{}).new||0}</b><em>new enquiries & meetings</em></div>
       <div class="tile"><small>Vans live</small><b>${live}/${real.length}</b><em>${loose.length?loose.length+' phone(s) not linked':'GPS phones'}</em></div>
       <div class="tile"><small>Practicals this week</small><b>${d.practicals.done_count}/${d.practicals.total}</b><em>${esc(d.practicals.week.theme)}</em></div>
     </div>
@@ -624,6 +705,7 @@ async dash(v){
         ${bars(f.classes.map(c=>({l:'Class '+c.class,v:c.pct,t:`${rs(c.paid)} of ${rs(c.total)}`})))}<p class="muted" style="margin-top:8px">${esc(f.rule)}.</p></div>
     </div>
     <h3 class="h">School vans</h3>
+    ${(d.van_alerts||[]).length?`<div class="banner warn">🪪 ${d.van_alerts.length} van document(s) expired or due within 30 days: ${d.van_alerts.slice(0,3).map(a=>esc(a.name.split('·')[0])+' '+esc(a.what)).join(', ')}. <a href="#" onclick="show('vans');return false">Open Vans & drivers</a></div>`:''}
     ${(d.fleet||[]).filter(x=>x.trip&&x.trip.silent).map(x=>`<div class="banner bad">🚨 ${esc(x.name)}: trip is on but the driver's phone stopped sending GPS. Call ${esc(x.driver||'the driver')}${x.driver_phone?' · <a href="tel:'+esc(x.driver_phone)+'">'+esc(x.driver_phone)+'</a>':''}.</div>`).join('')}
     ${loose.length?`<div class="banner warn">${loose.length} GPS phone(s) are sending but not linked to a route. Open <b>Bus routes</b> and tap <b>Link this phone</b>.</div>`:''}
     <div class="fleet">${(d.fleet||[]).map(x=>{const p=x.position;return `<div class="van ${x.live?'live':''}"><b><span class="dot ${x.live?'live':''}"></span>${esc(x.name)}</b>
@@ -759,7 +841,7 @@ async routes(v){
     if(k==='save'){if(ed.stops.some(x=>!x.name.trim()))return toast('Every stop needs a name');b.disabled=true;
       try{await api(`/api/portal/routes/${encodeURIComponent(ed.rid)}/stops`,{method:'PUT',body:JSON.stringify({stops:ed.stops})});toast('Bus stops saved');ed=null;drawEd();draw()}catch(err){toast(err.message);b.disabled=false}}};
   if(map)map.on('click',e=>{if(!ed||ed.active==null)return;const st=ed.stops[ed.active];st.lat=+e.latlng.lat.toFixed(6);st.lon=+e.latlng.lng.toFixed(6);drawEd();toast('Location set for '+(st.name||'this stop'))});
-  const draw=async()=>{const d=await api('/api/portal/routes');if(S.tab!=='routes'&&S.tab!=='van')return;last=d.routes;
+  const draw=async()=>{const d=await api('/api/portal/routes',{fresh:fitted});if(S.tab!=='routes'&&S.tab!=='van')return;last=d.routes;
     const pts=[];if(layer)layer.clearLayers();
     const real=d.routes.filter(r=>!String(r.id).startsWith('dev-'));
     const busy=$('rl').querySelector('details[open]')||($('rl').contains(document.activeElement)&&/INPUT|SELECT|TEXTAREA/.test(document.activeElement.tagName));
@@ -906,6 +988,26 @@ async ask(v){
 }
 };
 
+function vanForm(x){const v=$('view'),isNew=!x;x=x||{};const can=S.vans&&S.vans.can_delete;
+  const F=(k,l,t='text',extra='')=>`<div class="f"><label>${l}</label><input id="vf_${k}" type="${t}" value="${esc(x[k]??'')}" ${extra}></div>`;
+  v.innerHTML=`<button class="btn btn-line btn-sm" id="bk">← Vans & drivers</button><h2 class="h" style="margin-top:12px">${isNew?'Add van / route':esc(x.name)}</h2>
+    <div class="card f">${F('name','Route name (shown to parents)','text','maxlength="60" placeholder="Route 4 · Gudur Road"')}
+      <h3 class="h">Van</h3><div class="grid2">${F('van_no','Registration number','text','maxlength="20" placeholder="AP 39 AB 1234"')}${F('van_model','Model','text','maxlength="40" placeholder="Tata Winger"')}</div>
+      ${F('seats','Seats','number','min="1" max="80"')}
+      <h3 class="h">Driver</h3><div class="grid2">${F('driver','Driver name','text','maxlength="60"')}${F('driver_phone','Driver mobile (SPV-Van login)','tel','maxlength="10" inputmode="numeric"')}</div>
+      ${F('licence_no','Driving licence number','text','maxlength="30"')}
+      <h3 class="h">Attender / helper</h3><div class="grid2">${F('attender','Attender name','text','maxlength="60"')}${F('attender_phone','Attender mobile','tel','maxlength="10" inputmode="numeric"')}</div>
+      <h3 class="h">Documents (expiry dates)</h3><div class="grid2">${F('licence_expiry','Licence','date')}${F('insurance_expiry','Insurance','date')}${F('fitness_expiry','Fitness certificate','date')}${F('permit_expiry','Permit','date')}${F('puc_expiry','Pollution (PUC)','date')}</div>
+      <h3 class="h">GPS</h3>${F('device_id','Traccar phone / tracker ID (leave empty if the driver uses SPV-Van)','text','maxlength="40"')}
+      <div class="f"><label>Notes</label><textarea id="vf_notes" maxlength="300">${esc(x.notes||'')}</textarea></div>
+      <button class="btn btn-navy" id="vsave">${isNew?'Add van':'Save'}</button>
+      ${!isNew&&can?'<button class="btn btn-line" id="vdel" style="color:var(--bad)">Delete this van / route</button>':''}</div>`;
+  $('bk').onclick=()=>show('vans');
+  $('vsave').onclick=async()=>{const b={};['name','van_no','van_model','driver','driver_phone','licence_no','attender','attender_phone','licence_expiry','insurance_expiry','fitness_expiry','permit_expiry','puc_expiry','device_id','notes'].forEach(k=>b[k]=$('vf_'+k).value.trim());
+    if($('vf_seats').value)b.seats=Number($('vf_seats').value);b.driver_phone=b.driver_phone.replace(/\D/g,'');b.attender_phone=b.attender_phone.replace(/\D/g,'');
+    $('vsave').disabled=true;try{isNew?await post('/api/portal/vans',b):await api('/api/portal/vans/'+encodeURIComponent(x.id),{method:'PUT',body:JSON.stringify(b)});toast(isNew?'Van added':'Saved');show('vans');return}catch(e){toast(e.message)}$('vsave').disabled=false};
+  if($('vdel'))$('vdel').onclick=async()=>{if(!confirm('Delete '+x.name+'?'))return;try{await api('/api/portal/vans/'+encodeURIComponent(x.id),{method:'DELETE'});toast('Deleted');show('vans')}catch(e){toast(e.message)}};
+}
 function studentForm(x){const v=$('view'),d=S.db,isNew=!x;x=x||{class:Number(ls.get('spv-dbcls'))||1,section:'A',route:'Own'};
   const routes=d.routes||[],stopOpts=rid=>{const r=routes.find(y=>y.id===rid);return '<option value="">— choose stop —</option>'+((r&&r.stops)||[]).map(s=>`<option value="${esc(s.id)}" ${s.id===x.stop?'selected':''}>${esc(s.name)}</option>`).join('')};
   v.innerHTML=`<button class="btn btn-line btn-sm" id="bk">← Student list</button><h2 class="h" style="margin-top:12px">${isNew?'Add student':esc(x.name)}</h2>

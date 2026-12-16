@@ -51,8 +51,16 @@ def install(app):
                           "host": request.headers.get("x-forwarded-host") or request.headers.get("host", ""),
                           "proto": request.headers.get("x-forwarded-proto") or request.url.scheme})
         tok = store.begin_request()
+        import push
+        ptok = push.begin()
         try:
-            return await call_next(request)
+            resp = await call_next(request)
+            try:
+                push.flush(ptok)
+                ptok = None
+            except Exception as e:
+                print(f"[push] flush failed: {type(e).__name__}")
+            return resp
         except Exception as e:  # one readable line in the Vercel logs instead of a cut-off traceback
             import traceback
             tb = traceback.extract_tb(e.__traceback__)
@@ -61,6 +69,11 @@ def install(app):
             from fastapi.responses import JSONResponse
             return JSONResponse({"detail": "Server error. Please try again."}, status_code=500)
         finally:
+            if ptok is not None:
+                try:
+                    push._PENDING.reset(ptok)
+                except Exception:
+                    pass
             store.end_request(tok)
 
 
@@ -222,6 +235,11 @@ def me(request: Request, authorization: str = Header(None), x_role: str = Header
            "roles": auth.roles_for(c["phone"])}
     st = status(request.headers.get("x-vercel-oidc-token"))
     out["status"] = st if c["role"] in MGMT else {"storage": {"durable": st["storage"]["durable"]}}
+    try:
+        import push
+        out["push_devices"] = push.count(c["phone"])
+    except Exception:
+        out["push_devices"] = 0
     return out
 
 
@@ -250,7 +268,9 @@ def parent_home(authorization: str = Header(None), x_role: str = Header(None)):
     for k in out:
         pv = k.pop("practical")
         k["practical"] = next(w for w in pv["weeks"] if w["no"] == pv["current"])
-    return {"children": out, "updates": sorted(ups.values(), key=lambda u: u["id"], reverse=True)[:8]}
+    import frontdesk
+    return {"children": out, "updates": sorted(ups.values(), key=lambda u: u["id"], reverse=True)[:8],
+            "appointments": frontdesk.mine(c["phone"])}
 
 
 # ---------------------------------------------------------------- class teacher
@@ -308,7 +328,7 @@ def dashboard(authorization: str = Header(None), x_role: str = Header(None)):
     return {"attendance": school.attendance_summary(), "trend": school.attendance_trend(7),
             "fees": school.fee_summary(), "students": len(school.students()),
             "practicals": practicals.school_view(school.today(), classes),
-            "fleet": _fleet()}
+            "fleet": _fleet(), "van_alerts": school.van_alerts(), "frontdesk": __import__("frontdesk").counts()}
 
 
 def _fleet():
@@ -550,10 +570,62 @@ class RouteIn(BaseModel):
 
 @router.post("/api/portal/routes/{rid}")
 def save_route(rid: str, body: RouteIn, authorization: str = Header(None), x_role: str = Header(None)):
-    c = ctx(authorization, x_role, APPROVERS)
+    c = ctx(authorization, x_role, APPROVERS + ("admin",))
     r = _err(school.save_route, rid, body.device_id, body.driver, body.driver_phone)
     auth.audit(c["phone"], "route", {"route": rid})
     return r
+
+
+# ---------------------------------------------------------------- vans & drivers
+VAN_EDITORS = ("admin", "superadmin", "principal", "correspondent")
+
+
+class VanIn(BaseModel):
+    name: str | None = Field(None, max_length=60)
+    van_no: str | None = Field(None, max_length=20)
+    van_model: str | None = Field(None, max_length=40)
+    seats: int | None = None
+    driver: str | None = Field(None, max_length=60)
+    driver_phone: str | None = Field(None, max_length=16)
+    licence_no: str | None = Field(None, max_length=30)
+    attender: str | None = Field(None, max_length=60)
+    attender_phone: str | None = Field(None, max_length=16)
+    device_id: str | None = Field(None, max_length=40)
+    licence_expiry: str | None = Field(None, max_length=10)
+    insurance_expiry: str | None = Field(None, max_length=10)
+    fitness_expiry: str | None = Field(None, max_length=10)
+    permit_expiry: str | None = Field(None, max_length=10)
+    puc_expiry: str | None = Field(None, max_length=10)
+    notes: str | None = Field(None, max_length=300)
+
+
+@router.get("/api/portal/vans")
+def vans_list(authorization: str = Header(None), x_role: str = Header(None)):
+    c = ctx(authorization, x_role, VAN_EDITORS)
+    counts = {}
+    for st in school.students():
+        counts[st.get("route")] = counts.get(st.get("route"), 0) + 1
+    return {"vans": [dict(r, students=counts.get(r["id"], 0)) for r in school.routes()],
+            "alerts": school.van_alerts(), "can_delete": c["role"] in APPROVERS}
+
+
+@router.put("/api/portal/vans/{rid}")
+def van_save(rid: str, body: VanIn, authorization: str = Header(None), x_role: str = Header(None)):
+    c = ctx(authorization, x_role, VAN_EDITORS)
+    return _err(school.save_van, rid, body.model_dump(), c["phone"])
+
+
+@router.post("/api/portal/vans")
+def van_add(body: VanIn, authorization: str = Header(None), x_role: str = Header(None)):
+    c = ctx(authorization, x_role, VAN_EDITORS)
+    return _err(school.add_van, body.model_dump(), c["phone"])
+
+
+@router.delete("/api/portal/vans/{rid}")
+def van_delete(rid: str, authorization: str = Header(None), x_role: str = Header(None)):
+    c = ctx(authorization, x_role, APPROVERS)
+    _err(school.delete_van, rid, c["phone"])
+    return {"ok": True}
 
 
 # ---------------------------------------------------------------- admin office devices
@@ -766,3 +838,83 @@ def trip_loc(body: TripPoint, authorization: str = Header(None), x_role: str = H
     except ValueError as e:
         raise HTTPException(400, str(e))
     return {"ok": True, "trip": True, "saved": res}
+
+
+# ---------------------------------------------------------------- phone notifications (Web Push)
+class PushIn(BaseModel):
+    subscription: dict
+    label: str = Field("", max_length=60)
+
+
+@router.get("/api/push/key")
+def push_key():
+    import push
+    return {"key": push.public_key()}
+
+
+@router.post("/api/portal/push")
+def push_on(body: PushIn, request: Request, authorization: str = Header(None), x_role: str = Header(None)):
+    import push
+    c = ctx(authorization, x_role, ALL)
+    n = _err(push.subscribe, c["phone"], body.subscription, body.label)
+    push.send_many([(c["phone"], "update", "Alerts are ON. Homework, attendance and school news will come here.")])
+    return {"ok": True, "devices": n}
+
+
+@router.delete("/api/portal/push")
+def push_off(authorization: str = Header(None), x_role: str = Header(None)):
+    import push
+    c = ctx(authorization, x_role, ALL)
+    push.unsubscribe(c["phone"])
+    return {"ok": True}
+
+
+# ---------------------------------------------------------------- front desk: enquiries, visits, appointments
+DESK = ("superadmin", "principal", "correspondent", "admin")
+
+
+class DeskIn(BaseModel):
+    kind: str = Field("other", max_length=20)
+    name: str = Field("", max_length=80)
+    phone: str = Field("", max_length=16)
+    child: str = Field("", max_length=80)
+    cls: str = Field("", max_length=30)
+    date: str = Field("", max_length=10)
+    slot: str = Field("", max_length=30)
+    msg: str = Field("", max_length=600)
+    website: str = Field("", max_length=100)   # honeypot
+
+
+class DeskDecision(BaseModel):
+    status: str = Field(max_length=12)
+    note: str = Field("", max_length=300)
+
+
+@router.post("/api/public/frontdesk")
+def desk_public(body: DeskIn):
+    import frontdesk
+    return _err(frontdesk.create, body.model_dump(), auth.REQUEST.get().get("ip", ""))
+
+
+@router.post("/api/portal/frontdesk")
+def desk_parent(body: DeskIn, authorization: str = Header(None), x_role: str = Header(None)):
+    import frontdesk
+    c = ctx(authorization, x_role, ("parent",))
+    f = body.model_dump()
+    f["name"] = f.get("name") or c.get("name") or "Parent"
+    return _err(frontdesk.create, f, auth.REQUEST.get().get("ip", ""), c["phone"])
+
+
+@router.get("/api/portal/frontdesk")
+def desk_list(status: str = "", authorization: str = Header(None), x_role: str = Header(None)):
+    import frontdesk
+    ctx(authorization, x_role, DESK)
+    return {"items": frontdesk.items(status or None)[:300], "counts": frontdesk.counts(),
+            "kinds": frontdesk.KINDS, "slots": frontdesk.SLOTS}
+
+
+@router.post("/api/portal/frontdesk/{fid}")
+def desk_decide(fid: str, body: DeskDecision, authorization: str = Header(None), x_role: str = Header(None)):
+    import frontdesk
+    c = ctx(authorization, x_role, DESK)
+    return _err(frontdesk.decide, fid, body.status, body.note, c.get("name") or c["phone"])

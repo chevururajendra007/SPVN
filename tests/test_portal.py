@@ -308,7 +308,9 @@ def test_admin_is_write_only(client):
     a, _ = login(client, DUAL_PHONE, "admin")
     assert client.post("/api/portal/team", headers=a, json={"phone": "9000011111", "name": "X", "role": "admin"}).status_code == 403
     assert client.delete(f"/api/portal/team/{TEACHER_PHONE}/teacher", headers=a).status_code == 403
-    assert client.post("/api/portal/routes/R1", headers=a, json={"driver": "X"}).status_code == 403
+    # since Dec 2026 the admin keeps the vans & drivers records (school's request), but cannot delete a van
+    assert client.post("/api/portal/routes/R1", headers=a, json={"driver": "X"}).status_code == 200
+    assert client.delete("/api/portal/vans/R1", headers=a).status_code == 403
     assert client.post("/api/portal/import", headers=a, content=b"x").status_code == 403
     assert client.post("/api/portal/attendance", headers=a, json={"cls": 1, "marks": {}}).status_code == 403
     assert client.get("/api/portal/team", headers=a).json()["can_assign"] is False
@@ -729,3 +731,92 @@ def test_driver_trip_mode(client):
     assert card["trip"] and card["trip"]["silent"] is False
     assert client.post("/api/portal/trip/stop", headers=d, json={"route": rid}).json()["ok"]
     assert client.post("/api/portal/trip/loc", headers=d, json={"route": rid, "lat": 14.05, "lon": 79.99}).json()["trip"] is False
+
+
+def test_vans_and_drivers_management(client):
+    import school
+    a, _ = login(client, DUAL_PHONE, "admin")
+    p, _ = login(client, PRINCIPAL, "principal")
+    t, _ = login(client, TEACHER_PHONE, "teacher")
+    assert client.get("/api/portal/vans", headers=t).status_code == 403
+    d = client.get("/api/portal/vans", headers=a).json()
+    assert d["vans"] and d["can_delete"] is False
+    rid = d["vans"][0]["id"]
+    r = client.put(f"/api/portal/vans/{rid}", headers=a, json={
+        "van_no": "ap 39 ab 1234", "seats": 26, "driver": "Ravi", "driver_phone": "9876500022",
+        "attender": "Lakshmi", "insurance_expiry": "2000-01-01"})
+    assert r.status_code == 200 and r.json()["van_no"] == "AP 39 AB 1234"
+    assert client.put(f"/api/portal/vans/{rid}", headers=a, json={"driver_phone": "123"}).status_code == 400
+    assert client.put(f"/api/portal/vans/{rid}", headers=a, json={"fitness_expiry": "31-03-2027"}).status_code == 400
+    al = client.get("/api/portal/dashboard", headers=p).json()["van_alerts"]
+    assert any(x["route"] == rid and x["what"] == "Insurance" and x["days_left"] < 0 for x in al)
+    new = client.post("/api/portal/vans", headers=a, json={"name": "Route 9 · Test", "van_no": "AP39 X 1"}).json()
+    assert new["id"].startswith("R") and new["name"] == "Route 9 · Test"
+    assert client.delete(f"/api/portal/vans/{new['id']}", headers=a).status_code == 403   # admin can't delete
+    assert client.delete(f"/api/portal/vans/{rid}", headers=p).status_code == 400         # students use it
+    assert client.delete(f"/api/portal/vans/{new['id']}", headers=p).json()["ok"]
+    # the driver saved here can log in to SPV-Van
+    _, roles = login(client, "9876500022")
+    assert "driver" in roles
+    school.save_van(rid, {"insurance_expiry": ""})
+
+
+def test_homework_goes_to_parent_phones_as_free_push(client, monkeypatch):
+    import push
+    sent = []
+    monkeypatch.setenv("PUSH", "on")
+    monkeypatch.setattr(push, "_one", lambda sub, data, pem: sent.append((sub["endpoint"], data)) or "sent")
+    assert len(client.get("/api/push/key").json()["key"]) > 80          # server made its own keys
+    p, _ = login(client, DUAL_PHONE, "parent")          # this parent's child is in TEACHER's class
+    sub = {"endpoint": "https://fcm.googleapis.com/fcm/send/test-1", "keys": {"p256dh": "x" * 20, "auth": "y" * 8}}
+    assert client.post("/api/portal/push", headers=p, json={"subscription": sub}).json()["devices"] == 1
+    assert client.post("/api/portal/push", headers=p, json={"subscription": {"endpoint": "http://bad"}}).status_code == 400
+    assert client.get("/api/portal/me", headers=p).json()["push_devices"] == 1
+    sent.clear()
+    t, _ = login(client, TEACHER_PHONE, "teacher")
+    cls = TEACHER["class"]
+    r = client.post("/api/portal/homework", headers=t, json={"cls": cls, "subject": "Maths", "text": "Page 12, sums 1-5"})
+    assert r.status_code == 200, r.text
+    assert any("Page 12" in d and "Homework" in d for _, d in sent)
+    # a dead subscription is removed automatically
+    monkeypatch.setattr(push, "_one", lambda sub, data, pem: "gone")
+    push.send_many([(DUAL_PHONE, "update", "x")])
+    assert push.count(DUAL_PHONE) == 0
+
+
+def test_front_desk_enquiries_visits_and_appointments(client, monkeypatch):
+    from datetime import date, timedelta
+    import push
+    day = date.today() + timedelta(days=3)
+    if day.weekday() == 6:
+        day += timedelta(days=1)
+    # website visitor: admission enquiry + school visit (no login)
+    r = client.post("/api/public/frontdesk", json={"kind": "admission", "name": "Visitor One", "phone": "9876511111",
+                                                    "child": "Kid", "cls": "Class 1 – 5", "msg": "Fees?"})
+    assert r.status_code == 200 and r.json()["kind"] == "Admission enquiry"
+    assert client.post("/api/public/frontdesk", json={"kind": "visit", "name": "V", "phone": "9876511111"}).status_code == 400  # needs date
+    assert client.post("/api/public/frontdesk", json={"kind": "visit", "name": "Vis", "phone": "123", "date": str(day)}).status_code == 400
+    assert client.post("/api/public/frontdesk", json={"kind": "visit", "name": "Bot", "phone": "9876511112",
+                                                      "date": str(day), "website": "spam"}).status_code == 400
+    # parent books a meeting with the principal from the portal
+    sent = []
+    monkeypatch.setattr(push, "_one", lambda sub, data, pem: sent.append(data) or "sent")
+    p, _ = login(client, PARENT_A, "parent")
+    client.post("/api/portal/push", headers=p, json={"subscription": {"endpoint": "https://fcm.googleapis.com/x9",
+                                                                        "keys": {"p256dh": "a" * 20, "auth": "b" * 8}}})
+    r = client.post("/api/portal/frontdesk", headers=p, json={"kind": "principal", "date": str(day), "slot": "Morning 9–11",
+                                                             "msg": "About maths"})
+    assert r.status_code == 200, r.text
+    fid = r.json()["id"]
+    assert client.get("/api/portal/parent", headers=p).json()["appointments"][0]["status"] == "new"
+    # office sees and confirms; parent gets a phone alert
+    t, _ = login(client, TEACHER_PHONE, "teacher")
+    assert client.get("/api/portal/frontdesk", headers=t).status_code == 403
+    pr, _ = login(client, PRINCIPAL, "principal")
+    lst = client.get("/api/portal/frontdesk", headers=pr).json()
+    assert lst["counts"]["new"] >= 2 and any(x["id"] == fid for x in lst["items"])
+    sent.clear()
+    assert client.post(f"/api/portal/frontdesk/{fid}", headers=pr, json={"status": "confirmed", "note": "Room 2"}).json()["status"] == "confirmed"
+    assert any("CONFIRMED" in d for d in sent)
+    assert client.get("/api/portal/dashboard", headers=pr).json()["frontdesk"]["confirmed"] >= 1
+    push.unsubscribe(PARENT_A)

@@ -546,19 +546,99 @@ def save_stops(rid, stops: list[dict], by="") -> dict:
 
 
 def save_route(rid, device_id=None, driver=None, driver_phone=None):
+    return save_van(rid, {"device_id": device_id, "driver": driver, "driver_phone": driver_phone})
+
+
+# ---------------------------------------------------------------- vans & drivers (office records)
+VAN_TEXT = {"name": 60, "van_no": 20, "van_model": 40, "driver": 60, "licence_no": 30, "attender": 60, "notes": 300}
+VAN_PHONES = ("driver_phone", "attender_phone")
+VAN_DATES = {"licence_expiry": "Driving licence", "insurance_expiry": "Insurance", "fitness_expiry": "Fitness certificate",
+             "permit_expiry": "Permit", "puc_expiry": "Pollution (PUC)"}
+
+
+def _clean_van(f: dict, r: dict) -> dict:
+    import re as _re
+    from datetime import date as _d
+    from auth import norm_phone, valid_mobile
+    for k, mx in VAN_TEXT.items():
+        if k in f and f[k] is not None:
+            r[k] = str(f[k]).strip()[:mx]
+    if "name" in f and not r.get("name"):
+        raise ValueError("Give the route / van a name, e.g. Route 4 · Gudur")
+    if r.get("van_no"):
+        r["van_no"] = _re.sub(r"\s+", " ", r["van_no"].upper())
+    for k in VAN_PHONES:
+        if k in f and f[k] is not None:
+            v = norm_phone(str(f[k])) if str(f[k]).strip() else ""
+            if v and not (valid_mobile(v) or v.startswith("5")):
+                raise ValueError("Enter a valid 10-digit mobile number")
+            r[k] = v
+    if "seats" in f and f["seats"] not in (None, ""):
+        n = int(f["seats"])
+        if not 1 <= n <= 80:
+            raise ValueError("Seats must be between 1 and 80")
+        r["seats"] = n
+    for k in VAN_DATES:
+        if k in f and f[k] is not None:
+            v = str(f[k]).strip()
+            if v:
+                try:
+                    _d.fromisoformat(v)
+                except ValueError:
+                    raise ValueError("Dates must be like 2027-03-31")
+            r[k] = v
+    if "device_id" in f and f["device_id"] is not None:
+        r["device_id"] = devkey(f["device_id"])
+    return r
+
+
+def save_van(rid: str, f: dict, by: str = "") -> dict:
     rs = routes()
     r = next((x for x in rs if x["id"] == rid), None)
     if not r:
         raise ValueError("Route not found")
-    for k, v in (("device_id", device_id), ("driver", driver), ("driver_phone", driver_phone)):
-        if v is not None:
-            r[k] = devkey(v) if k == "device_id" else str(v).strip()
+    _clean_van(f, r)
     if r.get("device_id"):  # one phone belongs to one route only
         for x in rs:
             if x is not r and devkey(x.get("device_id")) == r["device_id"]:
                 x["device_id"] = ""
     store.set("routes", rs)
+    store.push("van_log", {"at": int(time.time()), "by": by, "act": "van_edit", "route": rid, "fields": sorted(k for k in f if f[k] is not None)}, cap=1000)
     return r
+
+
+def add_van(f: dict, by: str = "") -> dict:
+    rs = routes()
+    nums = [int(x["id"][1:]) for x in rs if x["id"][1:].isdigit()]
+    r = {"id": f"R{max(nums, default=0) + 1}", "name": "", "stops": [], "device_id": ""}
+    if not str(f.get("name") or "").strip():
+        raise ValueError("Give the route / van a name, e.g. Route 4 · Gudur")
+    _clean_van(f, r)
+    rs.append(r)
+    store.set("routes", rs)
+    store.push("van_log", {"at": int(time.time()), "by": by, "act": "van_add", "route": r["id"], "fields": []}, cap=1000)
+    return r
+
+
+def delete_van(rid: str, by: str = "") -> None:
+    if any(s.get("route") == rid for s in students()):
+        raise ValueError("Students still use this route. Move them to another route first (Students tab).")
+    rs = [x for x in routes() if x["id"] != rid]
+    store.set("routes", rs)
+    store.push("van_log", {"at": int(time.time()), "by": by, "act": "van_delete", "route": rid, "fields": []}, cap=1000)
+
+
+def van_alerts(days: int = 30) -> list[dict]:
+    """Documents that expired or expire within `days` (licence, insurance, fitness, permit, PUC)."""
+    from datetime import date as _d
+    today, out = _d.today(), []
+    for r in routes():
+        for k, label in VAN_DATES.items():
+            if r.get(k):
+                left = (_d.fromisoformat(r[k]) - today).days
+                if left <= days:
+                    out.append({"route": r["id"], "name": r["name"], "what": label, "date": r[k], "days_left": left})
+    return sorted(out, key=lambda x: x["days_left"])
 
 
 # ---------------------------------------------------------------- student database editing

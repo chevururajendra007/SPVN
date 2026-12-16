@@ -123,3 +123,19 @@ report cards/PDFs, push notifications, student logins, SMS OTP (WhatsApp/testing
   shows with the driver's number to call.
 - Traccar Client still works (same server address) and is the fallback; a hardwired 4G tracker + Traccar server
   forwarding to /api/van/loc/<VAN_KEY> is the long-term, interruption-free option.
+
+## December 2026 additions
+- **Vans & drivers** (admin, principal, correspondent, super admin): van number, model, seats, driver + mobile (SPV-Van
+  login), licence no., attender + mobile, expiry dates for licence / insurance / fitness / permit / PUC, GPS phone id,
+  notes. Dashboard warns 30 days before any document expires. Only principal-level roles can delete a van (and only
+  when no students use it).
+- **Front desk** (same roles): admission enquiries, school-visit requests and safety & care feedback from the website,
+  and teacher / principal meetings booked by parents in the portal. Confirm / decline sends the parent a phone alert
+  (and a WhatsApp message when the WhatsApp API is set up).
+- **Free phone alerts** (Web Push): parents tap "Turn on alerts" on their home screen in the portal. Homework, absent
+  alerts, parent updates, fee reminders and appointment confirmations then arrive as notifications. No setup: the
+  server creates its own signing keys. iPhone needs the portal added to the Home Screen first.
+- **Fast tabs**: the portal keeps each screen's data for 2 minutes, shows it instantly and refreshes in the background.
+- **Website**: How we teach, Character (Japan-inspired), Beyond the classroom, Safety & care, Parents as partners,
+  progress & fee system, entrance assessment; the enquiry form now really saves to the Front desk.
+  Fill in `SCHOOL_FACTS` near the end of index.html (recognition, register no., UDISE) to show the trust strip.

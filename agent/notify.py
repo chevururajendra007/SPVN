@@ -73,6 +73,11 @@ def send(phone: str, text: str, kind: str, meta: dict | None = None) -> dict:
         store.push("outbox", item, cap=800)
     except Exception:
         pass
+    try:  # free phone notification in the SPV Portal app, if the parent turned alerts on
+        import push
+        push.queue(phone, kind, text)
+    except Exception as e:
+        print(f"[push] queue failed: {type(e).__name__}")
     return item
 
 

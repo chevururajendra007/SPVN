@@ -72,7 +72,7 @@
       "ఫీజులు",
       "రుసుము"
     ],
-    "text": null
+    "text": "Fees are paid at the school office (no online payment needed). Every payment gets a recorded receipt approved by the principal, parents can see their balance in the SPV app, and gentle automatic reminders go out when a large balance is pending. For the exact fee for a class, please contact the school office."
   },
   "admissions": {
     "keywords": [
@@ -89,7 +89,7 @@
       "ప్రవేశం",
       "చేర్చు"
     ],
-    "text": "Admission process: 1) Send an enquiry (on the website or at the school office). 2) Campus visit to meet teachers and see classrooms. 3) A friendly interaction with the child. 4) Confirm admission by completing documents and fee formalities. The assistant can record an enquiry for the office to call back."
+    "text": "Admission process: 1) Send an enquiry (on the website or at the school office). 2) Campus visit to meet teachers and see classrooms. 3) A friendly interaction with the child. 4) Confirm admission by completing documents and fee formalities. The assistant can record an enquiry for the office to call back. A short, friendly entrance assessment helps teachers understand the child's level and plan the right support."
   },
   "academics": {
     "keywords": [
@@ -131,7 +131,7 @@
       "summaries",
       "parent portal"
     ],
-    "text": "The SPV School App (coming soon) will offer parent login by registered phone number, smart attendance from scanned registers, AI chapter summaries and quizzes, this Ask SPV assistant, Word of the Day practice, and an easy admin panel for staff."
+    "text": "The SPV School Portal is live at spvn.vercel.app/app (parents log in with their registered mobile number). Parents see their own child's attendance, homework, marks, digital progress report, fee balance and school updates, can turn on free phone alerts for homework and absence, book a meeting with the class teacher or principal, and see the school van live with distance to their stop."
   },
   "transport": {
     "keywords": [
@@ -143,7 +143,7 @@
       "route",
       "బస్సు"
     ],
-    "text": null
+    "text": "School vans run on fixed routes with named bus stops. Every van is tracked live by GPS: parents see where the van is, the street, and how many minutes it is from their stop in the SPV app. The office is alerted if a van stops sending its location during a trip."
   },
   "uniform": {
     "keywords": [
@@ -166,7 +166,7 @@
       "parent teacher",
       "పరీక్ష"
     ],
-    "text": null
+    "text": "Parent-teacher meetings are held through the year, and parents can book a meeting with the class teacher or the principal any time from the website or the SPV app (morning, midday or afternoon slots; the school confirms by phone alert or WhatsApp)."
   },
   "safety": {
     "keywords": [
@@ -177,6 +177,41 @@
       "first aid",
       "medical"
     ],
-    "text": null
+    "text": "Safety first: same-day absent alerts to parents, GPS-tracked school vans with live location, van driver and attender details kept by the office with licence, insurance and fitness renewals tracked, and a Safety & care feedback option on the website and in the app so parents can raise any concern directly with the principal."
+  },
+  "teaching": {
+    "keywords": [
+      "teaching",
+      "method",
+      "methods",
+      "teacher",
+      "teachers",
+      "maths",
+      "mathematics",
+      "logic",
+      "language",
+      "digital",
+      "remedial",
+      "extra care",
+      "weak",
+      "slow",
+      "progress",
+      "qualified"
+    ],
+    "text": "How we teach: concept first, then guided practice and daily revision; explanations in English with Telugu support; mental maths and reasoning practice; digital classroom lessons; qualified, trained teachers; extra support classes for children who need more time; progress tracked for every child with a digital progress report."
+  },
+  "values": {
+    "keywords": [
+      "japan",
+      "japanese",
+      "personality",
+      "citizen",
+      "human",
+      "character",
+      "discipline",
+      "cleaning",
+      "values education"
+    ],
+    "text": "Character inspired by Japanese schools: children share class responsibilities in turns, greet and respect everyone, work in teams and serve the community, with a weekly practical activity across 40 weeks a year. The aim: confident personality, discipline, a good citizen and a good human being."
   }
 }

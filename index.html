@@ -148,6 +148,65 @@ input,select,textarea{width:100%;margin-top:.35rem;padding:.8rem .9rem;border:1.
 input:focus,select:focus,textarea:focus{outline:none;border-color:var(--gold);background:#fff}
 .form-ok{display:none;margin-top:1rem;padding:1rem;border-radius:10px;background:#e6f5ec;color:var(--green);font-weight:600}
 
+/* how we teach */
+.teach{background:#fff}
+.tgrid{display:grid;grid-template-columns:repeat(3,1fr);gap:1.2rem;margin-top:2.4rem}
+.tcard{border:1px solid var(--line);border-radius:var(--radius);padding:1.5rem;background:#fff;position:relative}
+.tcard .ic{font-size:1.5rem;margin-bottom:.6rem}
+.tcard h3{font-size:1.15rem;margin-bottom:.35rem}
+.tcard p{color:var(--muted);font-size:.93rem}
+.method{display:grid;grid-template-columns:repeat(4,1fr);gap:0;margin-top:2.4rem;border:1px solid var(--line);border-radius:var(--radius);overflow:hidden}
+.method div{padding:1.3rem;border-right:1px solid var(--line);background:var(--bg-2)}
+.method div:last-child{border-right:0}
+.method b{display:block;font-family:Fraunces,serif;color:var(--navy);font-size:1.15rem;margin:.2rem 0}
+.method small{color:var(--gold);font-weight:700;letter-spacing:.12em}
+.method span{color:var(--muted);font-size:.9rem}
+/* character (Japan) */
+.japan{background:#fbf7ef;position:relative;overflow:hidden}
+.japan::before{content:"";position:absolute;right:-120px;top:-120px;width:360px;height:360px;border-radius:50%;background:#c0392b;opacity:.08}
+.japan .wrap{display:grid;grid-template-columns:1fr 1.1fr;gap:3.5rem;align-items:center;position:relative}
+.jlist{list-style:none;display:grid;gap:.9rem}
+.jlist li{display:grid;grid-template-columns:44px 1fr;gap:.9rem;align-items:start;background:#fff;border-radius:14px;padding:1rem 1.1rem;border:1px solid #efe5d2}
+.jlist .k{width:44px;height:44px;border-radius:50%;background:var(--navy);color:#fff;display:grid;place-items:center;font-family:"Noto Sans Telugu",serif;font-size:1.1rem}
+.jlist b{color:var(--navy);display:block}
+.jlist span{color:var(--muted);font-size:.9rem}
+.ladder{font-family:Fraunces,serif;font-size:1.35rem;color:var(--navy);line-height:1.5;margin-top:1.4rem}
+.ladder em{color:#c0392b;font-style:normal}
+/* beyond */
+.beyond{background:var(--bg-2)}
+.chipsrow{display:flex;flex-wrap:wrap;gap:.6rem;margin-top:1.6rem}
+.chipsrow span{background:#fff;border:1px solid var(--line);border-radius:999px;padding:.5rem 1rem;font-weight:600;color:var(--navy);font-size:.92rem}
+/* safety */
+.safety{background:var(--navy);color:#fff}
+.safety h2{color:#fff}.safety .lead{color:#c9d1ec}
+.sgrid{display:grid;grid-template-columns:repeat(3,1fr);gap:1.2rem;margin-top:2.4rem}
+.sgrid>div{border:1px solid rgba(255,255,255,.14);border-radius:var(--radius);padding:1.5rem;background:rgba(255,255,255,.05)}
+.sgrid h3{color:#fff;font-size:1.1rem;margin:.5rem 0 .3rem}
+.sgrid p{color:#c9d1ec;font-size:.92rem}
+.sgrid .ic{font-size:1.5rem}
+/* parents */
+.parents .wrap{display:grid;grid-template-columns:1fr 1fr;gap:3.5rem;align-items:start}
+.pyear{list-style:none;border-left:3px solid var(--gold);padding-left:1.4rem;display:grid;gap:1.1rem}
+.pyear li{position:relative}
+.pyear li::before{content:"";position:absolute;left:calc(-1.4rem - 8px);top:.45rem;width:13px;height:13px;border-radius:50%;background:#fff;border:3px solid var(--gold)}
+.pyear b{color:var(--navy);display:block}
+.pyear span{color:var(--muted);font-size:.92rem}
+/* progress + fees */
+.fees{margin-top:2.6rem;display:grid;grid-template-columns:1.1fr 1fr;gap:2rem;align-items:center;background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.14);border-radius:var(--radius);padding:2rem}
+.fees h3{color:#fff;font-size:1.4rem;margin-bottom:.5rem}
+.fees ol{list-style:none;counter-reset:f;display:grid;gap:.7rem}
+.fees li{counter-increment:f;display:grid;grid-template-columns:30px 1fr;gap:.7rem;color:#d7ddf2;font-size:.93rem}
+.fees li::before{content:counter(f);width:30px;height:30px;border-radius:50%;background:var(--gold);color:var(--navy);font-weight:700;display:grid;place-items:center}
+/* trust strip (shown only when the school fills in its numbers) */
+.trust{background:var(--gold-soft);border-bottom:1px solid #f1dca0;font-size:.88rem;color:var(--navy)}
+.trust .wrap{display:flex;gap:1.6rem;flex-wrap:wrap;justify-content:center;padding:.6rem 0}
+/* front desk form tabs */
+.ftabs{display:flex;gap:.4rem;flex-wrap:wrap;margin-bottom:1.2rem}
+.ftabs button{border:1.5px solid var(--line);background:#fff;border-radius:999px;padding:.5rem .95rem;font:600 .86rem Inter,sans-serif;color:var(--navy);cursor:pointer}
+.ftabs button.on{background:var(--navy);color:#fff;border-color:var(--navy)}
+.form-err{display:none;margin-top:1rem;padding:1rem;border-radius:10px;background:#fdecea;color:var(--red);font-weight:600}
+.hp{position:absolute;left:-9999px;width:1px;height:1px;overflow:hidden}
+
 /* contact */
 .contact{background:var(--bg-2)}
 .contact .wrap{display:grid;grid-template-columns:1fr 1.4fr;gap:3rem;align-items:stretch}
@@ -182,7 +241,9 @@ footer .brand strong{color:#fff}
   .pillars .grid{grid-template-columns:1fr 1fr}
   .pillar:nth-child(2){border-right:0}
   .pillar{border-bottom:1px solid var(--line)}
-  .cards,.feat{grid-template-columns:1fr}
+  .cards,.feat,.tgrid,.sgrid{grid-template-columns:1fr}
+  .method{grid-template-columns:1fr 1fr}.method div:nth-child(2){border-right:0}
+  .japan .wrap,.parents .wrap,.fees{grid-template-columns:1fr}
   .posters{grid-template-columns:1fr 1fr}
   .about-media .small{right:8px}
   .gallery-grid{grid-template-columns:1fr 1fr;grid-auto-rows:150px}
@@ -232,13 +293,15 @@ footer .brand strong{color:#fff}
   <span><b>English Medium</b> · Values · Confidence · Future-ready learning</span>
 </div></div>
 
+<div class="trust" id="trust" hidden><div class="wrap"></div></div>
+
 <header class="nav"><div class="wrap">
   <a href="#top" class="brand"><img src="assets/logo.png" alt="Sri Pragathi Vidyaniketan logo">
     <div><strong>Sri Pragathi Vidyaniketan</strong><small>EM High School · Kota</small></div></a>
   <button class="menu-btn" aria-label="Open menu" onclick="document.querySelector('.links').classList.toggle('open')">☰</button>
   <nav class="links">
-    <a href="#about">About</a><a href="#academics">Academics</a><a href="#word">Word of the Day</a>
-    <a href="#ai">AI Learning</a><a href="#contact">Contact</a>
+    <a href="#teaching">How we teach</a><a href="#character">Character</a><a href="#safety">Safety</a>
+    <a href="#parents">Parents</a><a href="#ai">SPV App</a><a href="#contact">Contact</a>
     <a href="#admissions" class="btn btn-gold">Admissions</a>
     <a href="/app/" class="btn" style="border:1.5px solid var(--navy);color:var(--navy)" title="Parents, teachers and management">🔐 Login</a>
   </nav>
@@ -252,8 +315,8 @@ footer .brand strong{color:#fff}
       <h1>Rooted in values.<br>Ready for the <em>AI era.</em></h1>
       <p>An English-medium school in Kota where children learn a new word every day, speak with confidence on stage, and grow with the skills tomorrow will ask of them.</p>
       <div class="ctas">
-        <a href="#admissions" class="btn btn-gold">Enquire for Admission →</a>
-        <a href="#voice" class="btn btn-ghost">▶ Watch our students</a>
+        <a href="#admissions" class="btn btn-gold" data-desk="admission">Enquire for Admission →</a>
+        <a href="#admissions" class="btn btn-ghost" data-desk="visit">📅 Book a school visit</a>
       </div>
     </div>
     <div class="crest"><img src="assets/logo.png" alt=""><span>Pragathi · Progress</span></div>
@@ -262,9 +325,9 @@ footer .brand strong{color:#fff}
 
 <section class="pillars"><div class="wrap"><div class="grid">
   <div class="pillar reveal"><div class="ic">📖</div><h3>English Medium</h3><p>Strong English foundations, with Telugu alongside for deep understanding.</p></div>
-  <div class="pillar reveal"><div class="ic">✨</div><h3>A Word Every Day</h3><p>Our daily Word of the Day builds vocabulary, meaning and values.</p></div>
-  <div class="pillar reveal"><div class="ic">🎤</div><h3>Stage Confidence</h3><p>Students present, converse and perform in front of their peers.</p></div>
-  <div class="pillar reveal"><div class="ic">🤖</div><h3>AI-Ready</h3><p>Bringing safe, guided AI learning tools to students and parents.</p></div>
+  <div class="pillar reveal"><div class="ic">🌱</div><h3>Good Human Beings</h3><p>Character, discipline and kindness, inspired by Japanese schools.</p></div>
+  <div class="pillar reveal"><div class="ic">🛡️</div><h3>Safe & Cared For</h3><p>Same-day absent alerts and GPS-tracked vans parents can see live.</p></div>
+  <div class="pillar reveal"><div class="ic">📈</div><h3>Progress You Can See</h3><p>Digital progress reports, homework and attendance on your phone.</p></div>
 </div></div></section>
 
 <section class="about" id="about"><div class="wrap">
@@ -297,6 +360,80 @@ footer .brand strong{color:#fff}
     <div class="card reveal"><div class="num">03</div><h3>High School</h3><p>Focused preparation for board exams, alongside reasoning and digital skills.</p>
       <ul><li>Board exam readiness</li><li>Concept-based teaching</li><li>AI & digital literacy</li></ul></div>
   </div>
+</div></section>
+
+<section class="teach" id="teaching"><div class="wrap">
+  <span class="eyebrow">How we teach</span>
+  <h2>Understand first. Practise daily. Track every child.</h2>
+  <p class="lead">Our qualified, trained teachers follow one method in every class, so children learn concepts deeply instead of memorising answers.</p>
+  <div class="method reveal">
+    <div><small>STEP 1</small><b>See it</b><span>Concept shown with objects, pictures and digital lessons.</span></div>
+    <div><small>STEP 2</small><b>Say it</b><span>Explained in English, with Telugu support where needed.</span></div>
+    <div><small>STEP 3</small><b>Do it</b><span>Guided practice in class, then homework sent to parents' phones.</span></div>
+    <div><small>STEP 4</small><b>Check it</b><span>Short tests, progress tracked, extra help planned early.</span></div>
+  </div>
+  <div class="tgrid">
+    <div class="tcard reveal"><div class="ic">🗣️</div><h3>Language focus</h3><p>Reading, writing and speaking English every day: Word of the Day, stage talks and conversations, with Telugu for deep understanding.</p></div>
+    <div class="tcard reveal"><div class="ic">➗</div><h3>Mathematics</h3><p>Number sense, mental maths and step-by-step problem solving, so maths becomes a strength, not a fear.</p></div>
+    <div class="tcard reveal"><div class="ic">🧩</div><h3>Logic & reasoning</h3><p>Puzzles, patterns and reasoning practice that build clear thinking for exams and for life.</p></div>
+    <div class="tcard reveal"><div class="ic">🖥️</div><h3>Digital classrooms</h3><p>Visual lessons, chapter summaries and quizzes, with safe, guided AI tools for revision.</p></div>
+    <div class="tcard reveal"><div class="ic">🤝</div><h3>Extra care for every learner</h3><p>Children who need more time get extra support classes and a teacher who follows their progress closely.</p></div>
+    <div class="tcard reveal"><div class="ic">📊</div><h3>Growth assurance</h3><p>Every child's attendance, marks and progress are tracked, so no one is left behind and parents always know where their child stands.</p></div>
+  </div>
+</div></section>
+
+<section class="japan" id="character"><div class="wrap">
+  <div class="reveal">
+    <span class="eyebrow" style="color:#c0392b">Character · inspired by Japan</span>
+    <h2>We build good human beings, not only good marks</h2>
+    <p class="lead">Japanese schools are known for children who are responsible, polite and caring. We bring their simple daily habits to Kota, through a weekly practical activity across 40 weeks of the year.</p>
+    <p class="ladder">Personality → <em>Discipline</em> → Good citizen → <em>Good human being</em> → Service to mankind</p>
+  </div>
+  <ul class="jlist reveal">
+    <li><span class="k">掃</span><div><b>Our class, our duty</b><span>Children keep their own classroom clean, in turns: respect for shared spaces.</span></div></li>
+    <li><span class="k">礼</span><div><b>Respect and greetings</b><span>Greeting teachers, elders and friends; listening before speaking.</span></div></li>
+    <li><span class="k">和</span><div><b>Teamwork</b><span>Group projects and class roles, so every child leads and every child helps.</span></div></li>
+    <li><span class="k">心</span><div><b>Personality development</b><span>Stage talks, confidence building and good habits for life.</span></div></li>
+    <li><span class="k">民</span><div><b>Good citizens</b><span>Clean surroundings, care for nature and service to our Kota community.</span></div></li>
+  </ul>
+</div></section>
+
+<section class="beyond" id="beyond"><div class="wrap">
+  <span class="eyebrow">Beyond the classroom</span>
+  <h2>Sports, culture and discipline</h2>
+  <p class="lead">A strong body, a creative mind and good discipline go together. Every child takes part.</p>
+  <div class="chipsrow reveal"><span>⚽ Sports & games</span><span>🧘 Yoga & fitness</span><span>🎭 Cultural programmes</span><span>🎤 Stage talks</span><span>🎨 Art & craft</span><span>🎶 Music & dance</span><span>🔬 Science activities</span><span>🌳 Nature & cleanliness drives</span><span>🏅 Celebrations & competitions</span><span>🧭 Discipline & good habits</span></div>
+</div></section>
+
+<section class="safety" id="safety"><div class="wrap">
+  <span class="eyebrow">Safety & care</span>
+  <h2>Safe at school, safe on the way</h2>
+  <p class="lead">Parents trust us with what matters most. These are the safety and care systems we run every day.</p>
+  <div class="sgrid">
+    <div class="reveal"><div class="ic">🔔</div><h3>Same-day absent alert</h3><p>If your child is marked absent, you are told the same morning on your phone.</p></div>
+    <div class="reveal"><div class="ic">🚐</div><h3>Live van tracking</h3><p>Every school van is GPS-tracked. See the street it is on and minutes to your stop.</p></div>
+    <div class="reveal"><div class="ic">🪪</div><h3>Verified drivers & attenders</h3><p>Driver and attender details, licence, insurance and fitness renewals are kept and checked by the office.</p></div>
+    <div class="reveal"><div class="ic">🏫</div><h3>Secure campus</h3><p>Controlled entry and children handed over only to known family members.</p></div>
+    <div class="reveal"><div class="ic">💬</div><h3>Safety & care feedback</h3><p>Any concern goes straight to the principal, from this website or the SPV app, and gets a reply.</p></div>
+    <div class="reveal"><div class="ic">🧑‍🏫</div><h3>A teacher who knows your child</h3><p>Each class teacher follows every child's attendance, studies and wellbeing.</p></div>
+  </div>
+  <p style="margin-top:1.6rem"><a href="#admissions" class="btn btn-gold" data-desk="feedback">Share safety or care feedback →</a></p>
+</div></section>
+
+<section class="parents" id="parents"><div class="wrap">
+  <div class="reveal">
+    <span class="eyebrow">Parents as partners</span>
+    <h2>We work along with parents</h2>
+    <p class="lead">Children do best when school and home work together. You are part of the school all year, not only at result time.</p>
+    <p style="margin-top:1.4rem;display:flex;gap:.8rem;flex-wrap:wrap"><a href="/app/" class="btn btn-gold">📅 Book a meeting (parents)</a><a href="#admissions" class="btn" style="border:1.5px solid var(--navy);color:var(--navy)" data-desk="visit">New parent? Visit us</a></p>
+  </div>
+  <ul class="pyear reveal">
+    <li><b>Parent–teacher meetings</b><span>Regular meetings through the year to review progress with the class teacher.</span></li>
+    <li><b>Meet the teacher or principal any time</b><span>Book a slot from the SPV app; the school confirms on your phone.</span></li>
+    <li><b>Parent enrichment programmes</b><span>Sessions on study habits, nutrition, screen time and helping children learn at home.</span></li>
+    <li><b>Parent–teacher committee</b><span>Parents' voice in school plans for events, safety and facilities.</span></li>
+    <li><b>Daily updates on your phone</b><span>Homework, attendance, circulars and school news, free.</span></li>
+  </ul>
 </div></section>
 
 <section class="wotd" id="word"><div class="wrap">
@@ -340,18 +477,22 @@ footer .brand strong{color:#fff}
 </div></section>
 
 <section class="ai" id="ai"><div class="wrap">
-  <span class="eyebrow">AI-ready learning · Demo available</span>
-  <h2>The SPV School App</h2>
-  <p class="lead">A safe, school-controlled app that brings learning and school updates to every parent's phone.</p>
+  <span class="eyebrow">Progress you can see · SPV School App</span>
+  <h2>Your child's school day, on your phone</h2>
+  <p class="lead">A safe, school-run app: every parent sees only their own child. Live today for all SPV families.</p>
   <p style="margin:1.2rem 0 .4rem"><a href="/app/" class="btn btn-gold">🔐 Parent &amp; staff login →</a></p>
   <p style="font-size:.85rem;opacity:.8">Separate, login-only portal for parents, class teachers, the principal, correspondent and admin (mobile number + OTP). Install it from the browser menu: "Add to Home screen".</p>
   <div class="feat">
-    <div class="reveal"><div class="ic">🔐</div><h3>Parent login</h3><p>Sign in with your registered phone number and see only your own child's attendance, homework and notices.</p><span class="badge">Private & secure</span></div>
-    <div class="reveal"><div class="ic">📷</div><h3>Smart attendance</h3><p>Teachers scan the register; attendance updates for parents automatically.</p><span class="badge">Less paperwork</span></div>
+    <div class="reveal"><div class="ic">📈</div><h3>Digital progress report</h3><p>Marks for every exam, subject by subject, and attendance for the year: progress tracking at a glance.</p><span class="badge">Private & secure</span></div>
+    <div class="reveal"><div class="ic">✅</div><h3>Attendance & homework alerts</h3><p>Absent alerts the same day and homework arrive automatically as phone notifications.</p><span class="badge">Free, no SMS</span></div>
+    <div class="reveal"><div class="ic">🚐</div><h3>Live school van</h3><p>See the van on the map, its street and the minutes to your stop.</p><span class="badge">GPS tracked</span></div>
+    <div class="reveal"><div class="ic">📅</div><h3>Meet the teacher</h3><p>Book a meeting with the class teacher or principal and get the confirmation on your phone.</p><span class="badge">Appointments</span></div>
     <div class="reveal"><div class="ic">📚</div><h3>Chapter summaries</h3><p>Scan a chapter and the AI creates easy summaries and quizzes for revision at home.</p><span class="badge">English & Telugu</span></div>
-    <div class="reveal"><div class="ic">💬</div><h3>Ask SPV assistant</h3><p>Answers parents' questions on timings, fees and admissions any time, from school-approved information.</p><span class="badge">Live now · 24 × 7</span> <a href="#" data-open-spv style="display:block;margin-top:.6rem;font-weight:600;color:var(--navy)">Try Ask SPV →</a></div>
-    <div class="reveal"><div class="ic">✨</div><h3>Word of the Day+</h3><p>Every daily word with quizzes and pronunciation practice, so learning continues at home.</p><span class="badge">Daily practice</span></div>
-    <div class="reveal"><div class="ic">🛠️</div><h3>Easy admin</h3><p>School staff post notices, homework and photos themselves in a few clicks.</p><span class="badge">No technical skills</span></div>
+    <div class="reveal"><div class="ic">💬</div><h3>Ask SPV assistant</h3><p>Answers parents' questions on timings, fees and admissions any time, from school-approved information.</p><span class="badge">Live now · 24 × 7</span> <a href="#" data-open-spv style="display:block;margin-top:.6rem;font-weight:600;color:var(--gold)">Try Ask SPV →</a></div>
+  </div>
+  <div class="fees reveal">
+    <div><h3>A transparent, automatic fee system</h3><p style="color:#c9d1ec">No online payment, no card details, nothing to hack. You pay at the school office as always; the app keeps everything clear and on record.</p></div>
+    <ol><li>Pay at the school office, in person.</li><li>Every payment gets a recorded receipt, checked and approved by the principal.</li><li>See your paid amount and balance anytime in the app.</li><li>Gentle automatic reminders only when a large balance is pending.</li></ol>
   </div>
 </div></section>
 
@@ -375,24 +516,32 @@ footer .brand strong{color:#fff}
     <ol class="steps">
       <li><div><b>Send an enquiry</b><span>Fill in the form, or visit the school office.</span></div></li>
       <li><div><b>Campus visit</b><span>Meet our teachers and see our classrooms.</span></div></li>
-      <li><div><b>Interaction</b><span>A friendly conversation with your child.</span></div></li>
+      <li><div><b>Entrance assessment</b><span>A short, friendly test and conversation, so teachers understand your child's level and plan the right support.</span></div></li>
       <li><div><b>Confirm admission</b><span>Complete documents and fee formalities.</span></div></li>
     </ol>
   </div>
-  <form class="reveal" id="enq">
-    <h3>Admission enquiry</h3>
-    <div class="row">
-      <label>Parent name<input required name="parent" autocomplete="name"></label>
-      <label>Phone number<input required name="phone" type="tel" pattern="[0-9+ ]{10,14}" autocomplete="tel"></label>
+  <form class="reveal" id="enq" novalidate>
+    <div class="ftabs" role="tablist">
+      <button type="button" data-k="admission" class="on">Admission enquiry</button><button type="button" data-k="visit">Book a school visit</button><button type="button" data-k="feedback">Safety & care feedback</button>
     </div>
+    <h3 id="enqTitle">Admission enquiry</h3>
     <div class="row">
-      <label>Child's name<input required name="child"></label>
-      <label>Class applying for<select name="class" required>
-        <option value="">Select</option><option>Nursery / LKG / UKG</option><option>Class 1 – 5</option><option>Class 6 – 8</option><option>Class 9 – 10</option></select></label>
+      <label>Your name<input required name="name" autocomplete="name" maxlength="60"></label>
+      <label>Mobile number<input required name="phone" type="tel" inputmode="numeric" maxlength="10" autocomplete="tel-national" placeholder="10-digit mobile"></label>
     </div>
-    <label>Message (optional)<textarea name="msg" rows="3"></textarea></label>
-    <button class="btn btn-gold" type="submit">Send enquiry</button>
-    <div class="form-ok" role="status">Thank you! The school office will call you shortly.</div>
+    <div class="row" data-for="admission visit">
+      <label>Child's name<input name="child" maxlength="60"></label>
+      <label>Class<select name="cls"><option value="">Select</option><option>Nursery / LKG / UKG</option><option>Class 1 – 5</option><option>Class 6 – 8</option><option>Class 9 – 10</option></select></label>
+    </div>
+    <div class="row" data-for="visit">
+      <label>Preferred date<input name="date" type="date"></label>
+      <label>Time<select name="slot"><option>Morning 9–11</option><option>Midday 11–1</option><option>Afternoon 2–4</option></select></label>
+    </div>
+    <label><span id="msgLbl">Message (optional)</span><textarea name="msg" rows="3" maxlength="500"></textarea></label>
+    <div class="hp" aria-hidden="true"><label>Website<input name="website" tabindex="-1" autocomplete="off"></label></div>
+    <button class="btn btn-gold" type="submit" id="enqBtn">Send enquiry</button>
+    <div class="form-ok" role="status"></div><div class="form-err" role="alert"></div>
+    <p style="font-size:.8rem;color:var(--muted);margin-top:.8rem">Parents of current students: book meetings in the <a href="/app/" style="color:var(--navy);font-weight:600">SPV app</a>. Your number is used only to reply to you.</p>
   </form>
 </div></section>
 
@@ -444,8 +593,30 @@ document.querySelectorAll('.opt').forEach(b=>b.addEventListener('click',()=>{
   if(b.dataset.ok==='1'){b.classList.add('right');msg.textContent='Correct! “Local” is the opposite of “Universal”. 🎉'}
   else{b.classList.add('wrong');msg.textContent='Not quite. Hint: think of something limited to one place.'}
 }));
-// enquiry form (front-end only for now)
-document.getElementById('enq').addEventListener('submit',e=>{e.preventDefault();e.target.querySelector('.form-ok').style.display='block';e.target.reset()});
+// School facts shown in the trust strip once the school fills them in (empty = hidden)
+const SCHOOL_FACTS={recognition:'',register_no:'',udise:''};
+(()=>{const t=[SCHOOL_FACTS.recognition,SCHOOL_FACTS.register_no&&('School register no. '+SCHOOL_FACTS.register_no),SCHOOL_FACTS.udise&&('UDISE '+SCHOOL_FACTS.udise)].filter(Boolean);
+  if(t.length){const el=document.getElementById('trust');el.querySelector('.wrap').innerHTML=t.map(x=>'<span>✔ '+x.replace(/[<>&]/g,'')+'</span>').join('');el.hidden=false}})();
+// front desk form: admission enquiry, school visit, safety & care feedback -> /api/public/frontdesk
+(()=>{const f=document.getElementById('enq'),ok=f.querySelector('.form-ok'),er=f.querySelector('.form-err'),btn=document.getElementById('enqBtn');
+  const T={admission:['Admission enquiry','Send enquiry','Message (optional)'],visit:['Book a school visit','Request visit','Anything we should know? (optional)'],feedback:['Safety & care feedback','Send to principal','Your feedback or concern']};
+  let kind='admission';const d=new Date(Date.now()+864e5);f.date.min=d.toISOString().slice(0,10);f.date.max=new Date(Date.now()+60*864e5).toISOString().slice(0,10);
+  const setKind=k=>{kind=k;f.querySelectorAll('.ftabs button').forEach(b=>b.classList.toggle('on',b.dataset.k===k));
+    document.getElementById('enqTitle').textContent=T[k][0];btn.textContent=T[k][1];document.getElementById('msgLbl').textContent=T[k][2];
+    f.querySelectorAll('[data-for]').forEach(r=>r.style.display=r.dataset.for.split(' ').includes(k)?'':'none');ok.style.display=er.style.display='none'};
+  f.querySelectorAll('.ftabs button').forEach(b=>b.onclick=()=>setKind(b.dataset.k));
+  document.querySelectorAll('[data-desk]').forEach(a=>a.addEventListener('click',()=>setKind(a.dataset.desk)));
+  setKind('admission');
+  f.addEventListener('submit',async e=>{e.preventDefault();ok.style.display=er.style.display='none';
+    const b={kind,name:f.name.value.trim(),phone:f.phone.value.replace(/\D/g,'').slice(-10),child:f.child.value.trim(),cls:f.cls.value,
+      date:kind==='visit'?f.date.value:'',slot:kind==='visit'?f.slot.value:'',msg:f.msg.value.trim(),website:f.website.value};
+    if(kind==='feedback'&&!b.msg){er.textContent='Please write your feedback.';er.style.display='block';return}
+    btn.disabled=true;try{const r=await fetch('/api/public/frontdesk',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(b)});
+      const j=await r.json().catch(()=>({}));if(!r.ok)throw new Error(j.detail||'Could not send. Please call the school office.');
+      ok.textContent=kind==='visit'?'Thank you! The school will call you to confirm your visit.':kind==='feedback'?'Thank you. Your message has gone to the principal.':'Thank you! The school office will call you shortly.';
+      ok.style.display='block';f.reset();setKind(kind);ok.style.display='block'}
+    catch(x){er.textContent=x.message;er.style.display='block'}finally{btn.disabled=false}});
+})();
 
 // Ask SPV chat widget -> POST /api/chat (agent on Vercel)
 (()=>{
