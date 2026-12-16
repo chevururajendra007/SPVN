@@ -820,3 +820,27 @@ def test_front_desk_enquiries_visits_and_appointments(client, monkeypatch):
     assert any("CONFIRMED" in d for d in sent)
     assert client.get("/api/portal/dashboard", headers=pr).json()["frontdesk"]["confirmed"] >= 1
     push.unsubscribe(PARENT_A)
+
+
+def test_website_content_editing(client):
+    a, _ = login(client, DUAL_PHONE, "admin")
+    pr, _ = login(client, PRINCIPAL, "principal")
+    assert client.get("/api/portal/site", headers=pr).status_code == 403      # admin and super admin only
+    pub = client.get("/api/public/site").json()
+    assert pub["facts"]["register_no"] == "123456" and "by" not in pub
+    r = client.put("/api/portal/site", headers=a, json={
+        "text": {"teaching.2": "Our new heading <script>x</script>", "hero.title": "Learn.\\nGrow *together*."},
+        "facts": {"phone": "08624 000000", "register_no": "SPV/AP/2027"},
+        "hidden": ["voice", "nonsense"], "notice": {"on": True, "text": "Admissions open for 2027-28"}})
+    assert r.status_code == 200, r.text
+    pub = client.get("/api/public/site").json()
+    assert pub["text"]["teaching.2"].startswith("Our new heading")      # stored as text; the page uses textContent
+    assert pub["hidden"] == ["voice"] and pub["notice"]["on"] and pub["facts"]["register_no"] == "SPV/AP/2027"
+    assert client.put("/api/portal/site", headers=a, json={"text": {"../x": "a"}}).status_code == 400
+    assert client.put("/api/portal/site", headers=a, json={"text": {"teaching.2": "x" * 2000}}).status_code == 400
+    # empty = back to the original; undo restores the previous version
+    client.put("/api/portal/site", headers=a, json={"text": {"teaching.2": ""}})
+    assert "teaching.2" not in client.get("/api/public/site").json()["text"]
+    h = client.get("/api/portal/site", headers=a).json()["history"]
+    client.post("/api/portal/site/undo/0", headers=a)
+    assert client.get("/api/public/site").json()["text"]["teaching.2"].startswith("Our new heading")

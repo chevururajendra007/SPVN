@@ -138,4 +138,8 @@ report cards/PDFs, push notifications, student logins, SMS OTP (WhatsApp/testing
 - **Fast tabs**: the portal keeps each screen's data for 2 minutes, shows it instantly and refreshes in the background.
 - **Website**: How we teach, Character (Japan-inspired), Beyond the classroom, Safety & care, Parents as partners,
   progress & fee system, entrance assessment; the enquiry form now really saves to the Front desk.
-  Fill in `SCHOOL_FACTS` near the end of index.html (recognition, register no., UDISE) to show the trust strip.
+- **Website editor** (portal → 🌐 Website; admin and super admin only): change any website text, the notice banner,
+  school details (registration no., recognition, UDISE, phone, WhatsApp, email, timings, address) and which sections
+  are shown. Plain text only (no code can be added), every save is kept so an earlier version can be restored.
+  New text added to index.html later: run `python3 scripts/tag_site_text.py` so it becomes editable too.
+  Registration number shows 123456 until the school enters the real one.

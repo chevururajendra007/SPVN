@@ -918,3 +918,47 @@ def desk_decide(fid: str, body: DeskDecision, authorization: str = Header(None),
     import frontdesk
     c = ctx(authorization, x_role, DESK)
     return _err(frontdesk.decide, fid, body.status, body.note, c.get("name") or c["phone"])
+
+
+# ---------------------------------------------------------------- website content (school edits it)
+SITE_EDITORS = ("admin", "superadmin")
+
+
+class SiteIn(BaseModel):
+    text: dict[str, str] | None = None
+    facts: dict[str, str] | None = None
+    hidden: list[str] | None = None
+    notice: dict | None = None
+
+
+@router.get("/api/public/site")
+def site_public():
+    import sitecontent as _site
+    from fastapi.responses import JSONResponse
+    d = _site.get()
+    d.pop("by", None)
+    return JSONResponse(d, headers={"Cache-Control": "public, max-age=30"})
+
+
+@router.get("/api/portal/site")
+def site_get(authorization: str = Header(None), x_role: str = Header(None)):
+    import sitecontent as _site
+    ctx(authorization, x_role, SITE_EDITORS)
+    return _site.get() | {"history": _site.history(), "facts_fields": _site.FACTS, "sections": _site.SECTIONS}
+
+
+@router.put("/api/portal/site")
+def site_put(body: SiteIn, authorization: str = Header(None), x_role: str = Header(None)):
+    import sitecontent as _site
+    c = ctx(authorization, x_role, SITE_EDITORS)
+    patch = {k: v for k, v in body.model_dump().items() if v is not None}
+    out = _err(_site.save, patch, c.get("name") or c["phone"])
+    auth.audit(c["phone"], "website_edit", {"fields": sorted((patch.get("text") or {}).keys())[:20]})
+    return out
+
+
+@router.post("/api/portal/site/undo/{i}")
+def site_undo(i: int, authorization: str = Header(None), x_role: str = Header(None)):
+    import sitecontent as _site
+    c = ctx(authorization, x_role, SITE_EDITORS)
+    return _err(_site.undo, i, c.get("name") or c["phone"])

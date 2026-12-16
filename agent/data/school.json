@@ -118,7 +118,7 @@
       "vocabulary",
       "events"
     ],
-    "text": "Students learn a new Word of the Day every morning (meaning, example, synonyms and antonyms in English and Telugu) and regularly take the stage to present and hold conversations in English."
+    "text": "Students learn a new Word of the Day every morning (meaning, example, synonyms and antonyms in English and Telugu) and regularly take the stage to present and hold conversations in English. Sports, cultural programmes and stage talks run through the year; yoga, fitness, music and dance programmes are coming soon."
   },
   "app": {
     "keywords": [
@@ -166,7 +166,7 @@
       "parent teacher",
       "పరీక్ష"
     ],
-    "text": "Parent-teacher meetings are held through the year, and parents can book a meeting with the class teacher or the principal any time from the website or the SPV app (morning, midday or afternoon slots; the school confirms by phone alert or WhatsApp)."
+    "text": "Parent-teacher meetings are held through the year, and parents can book a meeting with the class teacher or the principal any time from the website or the SPV app (morning, midday or afternoon slots; the school confirms by phone alert or WhatsApp). There is an active parent-teacher committee, and parent enrichment sessions share school updates, students' progress and school happenings."
   },
   "safety": {
     "keywords": [
@@ -177,7 +177,7 @@
       "first aid",
       "medical"
     ],
-    "text": "Safety first: same-day absent alerts to parents, GPS-tracked school vans with live location, van driver and attender details kept by the office with licence, insurance and fitness renewals tracked, and a Safety & care feedback option on the website and in the app so parents can raise any concern directly with the principal."
+    "text": "Safety first: controlled entry and children handed over only to known family members with the parents' permission; same-day absent alerts to parents, GPS-tracked school vans with live location, van driver and attender details kept by the office with licence, insurance and fitness renewals tracked, and a Safety & care feedback option on the website and in the app so parents can raise any concern directly with the principal."
   },
   "teaching": {
     "keywords": [
@@ -196,9 +196,15 @@
       "weak",
       "slow",
       "progress",
-      "qualified"
+      "qualified",
+      "olympiad",
+      "e-abhyas",
+      "eabhyas",
+      "lead",
+      "lead programme",
+      "curriculum"
     ],
-    "text": "How we teach: concept first, then guided practice and daily revision; explanations in English with Telugu support; mental maths and reasoning practice; digital classroom lessons; qualified, trained teachers; extra support classes for children who need more time; progress tracked for every child with a digital progress report."
+    "text": "How we teach: concept first, then guided practice and daily revision; explanations in English with Telugu support; mental maths and reasoning practice; digital classroom lessons; qualified, trained teachers; extra support classes for children who need more time; progress tracked for every child with a digital progress report. The school runs an Olympiad programme with e-Abhyas (practice and Olympiad exams) and follows the LEAD programme as part of its curriculum."
   },
   "values": {
     "keywords": [

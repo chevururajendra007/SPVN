@@ -284,10 +284,10 @@ const TABS={
   driver:[['trip','🚐 Trip · ట్రిప్']],
   parent:[['home','🏠 My children'],['van','🚐 Van'],['ask','💬 Ask SPV']],
   teacher:[['attendance','✅ Attendance'],['homework','📚 Homework'],['lessons','📷 Lesson scan'],['practicals','🧪 Practicals'],['students','🔎 My class'],['circulars','📄 Circulars'],['messages','💬 WhatsApp'],['routes','🚐 Bus routes'],['ask','🤖 Ask SPV']],
-  superadmin:[['dash','📊 Dashboard'],['trip','🚐 Trip mode'],['fees','💰 Fees'],['db','🗂️ Students'],['team','🔑 Roles & data'],['desk','📅 Front desk'],['search','🔎 Search'],['routes','🚐 Bus routes'],['vans','🪪 Vans & drivers'],['practicals','🧪 Practicals'],['lessons','📷 Lesson scan'],['circulars','📄 Circulars'],['updates','📢 Parent updates'],['attendance','✅ Attendance'],['messages','💬 WhatsApp'],['ask','🤖 Ask SPV']],
+  superadmin:[['dash','📊 Dashboard'],['trip','🚐 Trip mode'],['fees','💰 Fees'],['db','🗂️ Students'],['team','🔑 Roles & data'],['desk','📅 Front desk'],['site','🌐 Website'],['search','🔎 Search'],['routes','🚐 Bus routes'],['vans','🪪 Vans & drivers'],['practicals','🧪 Practicals'],['lessons','📷 Lesson scan'],['circulars','📄 Circulars'],['updates','📢 Parent updates'],['attendance','✅ Attendance'],['messages','💬 WhatsApp'],['ask','🤖 Ask SPV']],
   principal:[['dash','📊 Dashboard'],['trip','🚐 Trip mode'],['fees','💰 Fees'],['db','🗂️ Students'],['desk','📅 Front desk'],['search','🔎 Search'],['routes','🚐 Bus routes'],['vans','🪪 Vans & drivers'],['practicals','🧪 Practicals'],['lessons','📷 Lesson scan'],['circulars','📄 Circulars'],['updates','📢 Parent updates'],['attendance','✅ Attendance'],['team','👥 Team'],['ask','🤖 Ask SPV']],
   correspondent:[['dash','📊 Dashboard'],['trip','🚐 Trip mode'],['fees','💰 Fees'],['db','🗂️ Students'],['desk','📅 Front desk'],['search','🔎 Search'],['routes','🚐 Bus routes'],['vans','🪪 Vans & drivers'],['practicals','🧪 Practicals'],['lessons','📷 Lesson scan'],['circulars','📄 Circulars'],['updates','📢 Parent updates'],['attendance','✅ Attendance'],['team','👥 Team'],['ask','🤖 Ask SPV']],
-  admin:[['fees','💰 Fee entry'],['db','🗂️ Students'],['updates','📢 Parent updates'],['dash','📊 Dashboard'],['desk','📅 Front desk'],['search','🔎 Search'],['messages','💬 WhatsApp'],['routes','🚐 Bus routes'],['vans','🪪 Vans & drivers'],['circulars','📄 Circulars'],['team','👥 Team'],['ask','🤖 Ask SPV']]
+  admin:[['fees','💰 Fee entry'],['db','🗂️ Students'],['updates','📢 Parent updates'],['dash','📊 Dashboard'],['desk','📅 Front desk'],['site','🌐 Website'],['search','🔎 Search'],['messages','💬 WhatsApp'],['routes','🚐 Bus routes'],['vans','🪪 Vans & drivers'],['circulars','📄 Circulars'],['team','👥 Team'],['ask','🤖 Ask SPV']]
 };
 let S={token:ls.get('spv-token'),role:ls.get('spv-role'),phone:null,me:null,tab:null,chat:[],timer:null};
 let map=null,layer=null;
@@ -531,6 +531,38 @@ function markSent(a){const id=a.dataset.mid;if(id)post(`/api/portal/outbox/${enc
 
 // ---------------------------------------------------------------- views
 const VIEWS={
+async site(v){
+  const [c,html]=await Promise.all([api('/api/portal/site',{fresh:true}),fetch('/',{cache:'no-store'}).then(r=>r.text())]);
+  const doc=new DOMParser().parseFromString(html,'text/html');
+  const toRich=el=>{let t='';el.childNodes.forEach(n=>{if(n.nodeType===3)t+=n.textContent;else if(n.tagName==='BR')t+='\n';else if(n.tagName==='EM')t+='*'+n.textContent+'*';else t+=n.textContent});return t.trim()};
+  const NAMES={top:'Top bar',hero:'Main banner',pillars:'Highlights',about:'About the school',academics:'Academics',teach:'How we teach',teaching:'How we teach',japan:'Character (Japan)',character:'Character (Japan)',beyond:'Beyond the classroom',safety:'Safety & care',parents:'Parents as partners',wotd:'Word of the Day',word:'Word of the Day',voice:'Student voice',ai:'SPV App & fees',gallery:'Gallery',adm:'Admissions',admissions:'Admissions',contact:'Contact',footer:'Footer'};
+  const fields=[...doc.querySelectorAll('[data-edit]')].map(el=>({k:el.dataset.edit,rich:el.hasAttribute('data-rich'),def:el.hasAttribute('data-rich')?toRich(el):el.textContent.trim()}));
+  const groups={};fields.forEach(f=>{const g=NAMES[f.k.split('.')[0]]||f.k.split('.')[0];(groups[g]=groups[g]||[]).push(f)});
+  const FL={recognition:'Recognition (e.g. Recognised by Govt. of A.P.)',register_no:'School registration number',udise:'UDISE code',phone:'Office phone',whatsapp:'WhatsApp number',email:'Email',timings:'School timings',address:'Address'};
+  const SN={teaching:'How we teach',character:'Character',beyond:'Beyond the classroom',safety:'Safety & care',parents:'Parents',word:'Word of the Day',voice:'Student video',ai:'SPV App',gallery:'Gallery'};
+  v.innerHTML=`<h2 class="h">Website</h2><p class="muted" style="margin-bottom:10px">Change the school website's text yourself. Plain text only. Clear a box to go back to the original wording. ${c.updated?'Last saved '+new Date(c.updated*1000).toLocaleString('en-IN')+(c.by?' by '+esc(c.by):''):''}</p>
+    <div class="inline" style="margin-bottom:12px"><a class="btn btn-line btn-sm" href="/" target="_blank" rel="noopener">👁️ Open website</a></div>
+    <div class="card f"><b>📢 Notice banner (top of the website)</b>
+      <label class="inline" style="margin:0;color:var(--text)"><input type="checkbox" id="nOn" style="width:auto" ${c.notice.on?'checked':''}> Show banner</label>
+      <input id="nTx" maxlength="200" value="${esc(c.notice.text||'')}" placeholder="e.g. Admissions open for 2027-28 · Visit us Mon–Sat"></div>
+    <div class="card f"><b>🏫 School details</b>${Object.keys(c.facts_fields).map(k=>`<label>${FL[k]||k}</label><input data-fact="${k}" maxlength="${c.facts_fields[k]}" value="${esc(c.facts[k]||'')}">`).join('')}</div>
+    <div class="card"><b>👁️ Sections shown on the website</b><div class="chips">${c.sections.map(x=>`<label class="inline" style="margin:0 10px 0 0"><input type="checkbox" data-sec="${x}" style="width:auto" ${c.hidden.includes(x)?'':'checked'}> ${SN[x]||x}</label>`).join('')}</div></div>
+    ${Object.entries(groups).map(([g,fs])=>`<details class="card"><summary><b>${esc(g)}</b> <span class="muted">· ${fs.length} texts${fs.some(f=>c.text[f.k])?' · '+fs.filter(f=>c.text[f.k]).length+' changed':''}</span></summary>
+      ${fs.map(f=>`<div class="f" style="margin-top:10px"><label>${f.rich?'Headline (new line = line break, *word* = gold italic)':'Original: '+esc(f.def.slice(0,70))+(f.def.length>70?'…':'')}</label>
+        <textarea data-k="${esc(f.k)}" data-def="${esc(f.def)}" rows="${f.def.length>110||f.rich?3:1}" maxlength="1200" style="min-height:0${c.text[f.k]?';border-color:var(--turmeric)':''}">${esc(c.text[f.k]??f.def)}</textarea></div>`).join('')}</details>`).join('')}
+    ${c.history.length?`<details class="card"><summary><b>↩️ Earlier versions</b></summary>${c.history.map(h=>`<div class="kv"><span>${h.at?new Date(h.at*1000).toLocaleString('en-IN'):'first version'}${h.by?' · '+esc(h.by):''}</span><button class="btn btn-line btn-sm" data-undo="${h.i}">Restore</button></div>`).join('')}</details>`:''}
+    <div class="sticky"><button class="btn btn-navy" style="width:100%" id="siteSave">Save website changes</button></div>`;
+  v.querySelectorAll('textarea[data-k]').forEach(t=>t.oninput=()=>t.style.borderColor=t.value.trim()!==t.dataset.def?'var(--turmeric)':'');
+  $('siteSave').onclick=async()=>{const text={};v.querySelectorAll('textarea[data-k]').forEach(t=>{const val=t.value.trim();const k=t.dataset.k;
+      if(val===t.dataset.def||!val){if(c.text[k])text[k]=''}else if(val!==c.text[k])text[k]=val});
+    const facts={};v.querySelectorAll('[data-fact]').forEach(i=>facts[i.dataset.fact]=i.value.trim());
+    const hidden=[...v.querySelectorAll('[data-sec]')].filter(x=>!x.checked).map(x=>x.dataset.sec);
+    $('siteSave').disabled=true;try{await api('/api/portal/site',{method:'PUT',body:JSON.stringify({text,facts,hidden,notice:{on:$('nOn').checked,text:$('nTx').value.trim()}})});
+      toast('Website updated. Visitors see it within a minute.');show('site')}catch(e){toast(e.message);$('siteSave').disabled=false}};
+  v.querySelectorAll('[data-undo]').forEach(b=>b.onclick=async()=>{if(!confirm('Restore this earlier version of the website text?'))return;
+    try{await post('/api/portal/site/undo/'+b.dataset.undo,{});toast('Restored');show('site')}catch(e){toast(e.message)}});
+},
+
 async desk(v){let st=ls.get('spv-desk')||'new';
   const draw=async()=>{const d=await api('/api/portal/frontdesk'+(st==='all'?'':'?status='+st));
     const kc={admission:'warn',visit:'good',teacher:'mute',principal:'mute',other:'mute'};
