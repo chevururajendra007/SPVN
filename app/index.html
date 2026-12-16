@@ -409,6 +409,22 @@ async function passkeyStep(kind,msg){
     }catch(e){$('err5').textContent=e.name==='NotAllowedError'?'Cancelled or not recognised. Please try again.':e.message}$('pkBtn').disabled=false};
   $('pkOut').onclick=()=>{$('stepPk').classList.add('hidden');if(S.roles&&S.roles.length>1){$('stepRole').classList.remove('hidden');ls.del('spv-role')}else logout()};
 }
+function keyCard(k){
+  const state=k.slot===2?(k.old_records?`<span class="chip warn">New key in use · ${k.old_records} older records still moving</span>`:'<span class="chip good">New key in use · all data moved to it</span>')
+    :k.slot===1?'<span class="chip warn">Original key (no backup copy)</span>':'<span class="chip bad">No key</span>';
+  return `<div class="card"><b>Data encryption key</b>
+    <div class="kv"><span>Key in use</span><span>${state}</span></div>
+    ${k.slot===2?'<p class="muted" style="margin:6px 0 0">Keep your saved copy of DATA_KEY_2 safe. Never change or delete DATA_KEY_2 or DATA_KEY in Vercel.</p>':`
+    <p class="muted" style="margin:6px 0 8px">If you don't have a saved copy of the key, make a new one here. It is made inside this browser and is never sent anywhere.</p>
+    <button class="btn btn-navy btn-sm" id="kGen">Make a new key</button>
+    <div id="kOut" class="hidden" style="margin-top:10px">
+      <div class="f"><input id="kVal" readonly style="font-family:monospace;font-size:13px"><button class="btn btn-line btn-sm" id="kCopy">Copy</button></div>
+      <ol class="muted" style="margin:8px 0 0 18px;line-height:1.7">
+        <li><b>First</b> save this key somewhere safe: a password manager, or write it on paper and lock it away.</li>
+        <li>In Vercel: project spvn → Settings → Environment Variables → Add. Name: <b>DATA_KEY_2</b>, value: this key, Production and Preview, mark it Sensitive. Save.</li>
+        <li>Redeploy (Deployments → ⋯ → Redeploy). The app moves all records to the new key by itself.</li>
+        <li>Come back here: it should say "all data moved". Leave DATA_KEY in Vercel as it is.</li>
+      </ol></div>`}</div>`}
 function logout(){CACHE.clear();clearInterval(S.timer);if(TRIP.on)tripLocalStop();ls.del('spv-token');ls.del('spv-role');S={token:null,role:null,chat:[]};
   $('main').classList.add('hidden');$('login').classList.remove('hidden');
   ['stepOtp','stepRole','stepWa','stepPk'].forEach(i=>$(i).classList.add('hidden'));$('stepPhone').classList.remove('hidden')}
@@ -545,7 +561,7 @@ function alertsCard(){if(!pushOK()||ls.get('spv-alerts')==='on'&&Notification.pe
     <p class="muted" style="margin:4px 0 10px">Homework, absent alerts and school news arrive automatically as phone notifications. Free, no SMS.</p>
     <button class="btn btn-gold btn-sm" onclick="enableAlerts(this)">Turn on alerts</button></div>`}
 // ---- install on any phone / computer, update notices and forced updates
-const APP_VERSION='2026.12.17.1';
+const APP_VERSION='2026.12.17.2';
 const standalone=()=>matchMedia('(display-mode: standalone)').matches||navigator.standalone===true;
 const UA=navigator.userAgent,isIOS=/iPad|iPhone|iPod/.test(UA)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1),
   inApp=/FBAN|FBAV|Instagram|WhatsApp|Line\/|wv\)|; wv/.test(UA),isSafari=/Safari/.test(UA)&&!/CriOS|FxiOS|EdgiOS/.test(UA);
@@ -1025,6 +1041,7 @@ async team(v){
       <div class="kv"><span>WhatsApp</span><span>${st.whatsapp==='api'?'<span class="chip good">Automatic</span>':'<span class="chip warn">One-tap (manual)</span>'}</span></div>
       <div class="kv"><span>Van GPS key</span><span>${st.van_key?'<span class="chip good">Set</span>':'<span class="chip bad">Missing</span>'}</span></div>
       <div class="kv"><span>Data loaded</span><span>${d.meta?`${d.meta.students} students · ${new Date(d.meta.loaded_at*1000).toLocaleDateString('en-IN')}`:'—'}</span></div></div>
+    ${S.role==='superadmin'?keyCard(st.data_key||{}):''}
     ${canImport?`<div class="card"><b>Lost phone or staff left?</b><p class="muted" style="margin:4px 0 8px">Sign a mobile number out of every phone and computer at once. It must log in again with an OTP.</p>
       <div class="f"><input id="soPh" placeholder="Mobile number" inputmode="numeric"><button class="btn btn-line" id="soGo">Sign out everywhere</button></div></div>`:''}
     ${canImport?`<div class="card" id="devCard"><b>Admin office devices</b><p class="muted" style="margin:4px 0 8px">The admin can work only on office devices approved here. When the admin logs in on a new device it appears below as "pending".</p><div id="devList" class="muted">Loading…</div></div>`:''}
@@ -1038,6 +1055,10 @@ async team(v){
     <h3 class="h">Who can log in</h3><div class="card scroll"><table><tr><th>Name</th><th>Role</th><th>Mobile</th><th></th></tr>
       ${d.items.map(t=>`<tr><td>${esc(t.name)}</td><td>${esc(ROLE[t.role]?.n||t.role)}${t.class?' · '+t.class:''}</td><td>${esc(t.phone)}</td><td>${t.fixed?'<span class="muted">Vercel</span>':canAssign?`<button class="btn btn-line btn-sm" data-del="${esc(t.phone)}|${esc(t.role)}">Remove</button>`:''}</td></tr>`).join('')}
       <tr><td colspan="4" class="muted">Parents log in with the parent mobile on their child's record.</td></tr></table></div>`;
+  if($('kGen'))$('kGen').onclick=()=>{const b=new Uint8Array(32);crypto.getRandomValues(b);
+    const k=btoa(String.fromCharCode(...b)).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
+    $('kOut').classList.remove('hidden');$('kVal').value=k;$('kGen').textContent='Make a different key'};
+  if($('kCopy'))$('kCopy').onclick=async()=>{try{await navigator.clipboard.writeText($('kVal').value);toast('Key copied')}catch(_){$('kVal').select();toast('Select the key and copy it')}};
   if(canImport)$('soGo').onclick=async()=>{const ph=$('soPh').value.trim();if(!ph||!confirm('Sign '+ph+' out of every device?'))return;
     try{await post('/api/portal/signout-all',{phone:ph});toast('Signed out everywhere');$('soPh').value=''}catch(e){toast(e.message)}};
   if(canAssign){$('tRole').onchange=e=>$('tCls').classList.toggle('hidden',e.target.value!=='teacher');

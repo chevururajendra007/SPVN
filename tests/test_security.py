@@ -23,9 +23,9 @@ def store(tmp_path, monkeypatch):
             monkeypatch.delenv(k, raising=False)
     if os.getenv("SECURITY_PG"):
         monkeypatch.setenv("DATABASE_URL", os.environ["SECURITY_PG"])
-    st._aead, st._checked, st._pg = None, False, None
+    st._aeads.clear(); st._checked, st._pg = False, None
     yield st
-    st._aead, st._checked, st._pg = None, False, None
+    st._aeads.clear(); st._checked, st._pg = False, None
 
 
 def _raw(st, key):
@@ -53,7 +53,7 @@ def test_wrong_key_cannot_read(store, monkeypatch):
     from cryptography.exceptions import InvalidTag
     store.set("x", "hello")
     monkeypatch.setenv("DATA_KEY", base64.urlsafe_b64encode(b"\x01" * 32).decode())
-    store._aead = None
+    store._aeads.clear()
     with pytest.raises(InvalidTag):
         store.get("x")
 
@@ -79,10 +79,10 @@ def test_unencrypted_remote_connection_refused(store):
 @pytest.mark.skipif(not os.getenv("SECURITY_PG"), reason="set SECURITY_PG to a test Postgres URL")
 def test_existing_plaintext_rows_get_encrypted(store, monkeypatch):
     monkeypatch.delenv("DATA_KEY")
-    store._aead = None
+    store._aeads.clear()
     store.set("old", {"name": "Plain Row"})
     assert _raw(store, "old") == {"name": "Plain Row"}
     monkeypatch.setenv("DATA_KEY", KEY)
-    store._aead, store._checked = None, False
+    store._aeads.clear(); store._checked = False
     assert store.get("old") == {"name": "Plain Row"}  # ensure_ready() encrypted it on first use
     assert _raw(store, "old")["enc"] == 1

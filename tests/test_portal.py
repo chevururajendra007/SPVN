@@ -995,3 +995,21 @@ def test_pentest_regressions(client):
     assert client.get("/api/portal/me", headers=p2).status_code == 401
     for u in ("/docs", "/openapi.json", "/redoc"):
         assert client.get(u).status_code == 404
+
+
+def test_data_key_can_be_replaced_without_losing_data(client, monkeypatch):
+    """Owner lost the copy of DATA_KEY: adding DATA_KEY_2 keeps old records readable and seals new ones with it."""
+    import base64, os, secrets as _s
+    import store
+    if not os.getenv("DATA_KEY"):
+        monkeypatch.setenv("DATA_KEY", base64.urlsafe_b64encode(_s.token_bytes(32)).decode().rstrip("="))
+    store._aeads.clear()
+    old = store._seal("spv:t", {"a": 1})
+    assert "kid" not in old
+    monkeypatch.setenv("DATA_KEY_2", base64.urlsafe_b64encode(_s.token_bytes(32)).decode().rstrip("="))
+    store._aeads.clear()
+    assert store._open("spv:t", old) == {"a": 1}          # old record still readable
+    new = store._seal("spv:t", {"a": 2})
+    assert new["kid"] == 2 and store._open("spv:t", new) == {"a": 2}
+    monkeypatch.delenv("DATA_KEY_2")
+    store._aeads.clear()

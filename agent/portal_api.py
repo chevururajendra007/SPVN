@@ -233,7 +233,14 @@ def status(oidc: str | None = None):
         h["tls"] = False
     return {"storage": h, "otp_dev_mode": auth.dev_mode(), "otp_sender": notify.otp_ready(),
             "whatsapp": "api" if notify.api_ready() else "one-tap", "jwt": bool(os.getenv("JWT_SECRET")),
-            "van_key": bool(os.getenv("VAN_KEY")), "lesson_ai": lessons.ai_ready(oidc)}
+            "van_key": bool(os.getenv("VAN_KEY")), "lesson_ai": lessons.ai_ready(oidc), "data_key": _key_state()}
+
+
+def _key_state() -> dict:
+    try:
+        return store.key_status()
+    except Exception as e:
+        return {"slot": store.current_kid(), "error": type(e).__name__}
 
 
 class SignOutIn(BaseModel):
@@ -835,7 +842,7 @@ def cron_fee(authorization: str = Header(None)):
         raise HTTPException(401, "cron only")
     out = school.run_fee_reminders(by="cron")
     try:
-        out = dict(out or {}, purged=store.purge_expired())
+        out = dict(out or {}, purged=store.purge_expired(), moved_to_new_key=store.rotate_keys())
     except Exception as e:  # housekeeping must never block reminders
         print(f"[cron] purge failed: {type(e).__name__}")
     return out

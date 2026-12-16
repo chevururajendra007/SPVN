@@ -58,7 +58,7 @@ def backend() -> str:
 
 def _require_key():
     """Fail closed: on Vercel, children's data is never written unencrypted (review M5)."""
-    if on_vercel() and not os.getenv("DATA_KEY", "").strip():
+    if on_vercel() and not current_kid():
         raise StorageError("DATA_KEY is not set: refusing to store school data unencrypted.")
 
 
@@ -67,46 +67,71 @@ def durable() -> bool:
 
 
 # ---------------------------------------------------------------- encryption (AES-256-GCM)
-_aead = None
+# Two key slots, so the key can be replaced without losing data:
+#   DATA_KEY    the original key (slot 1)
+#   DATA_KEY_2  a newer key (slot 2). When it is set, everything new is sealed with it and older records
+#               are moved over automatically (rotate_keys). The original key is then no longer needed.
+# Each sealed record says which slot sealed it ("kid"), so reading never has to guess.
+_aeads = {}
 
 
-def _key_bytes():
-    raw = os.getenv("DATA_KEY", "").strip()
+def _decode_key(name: str):
+    raw = os.getenv(name, "").strip()
     if not raw:
         return None
-    key = base64.urlsafe_b64decode(raw + "=" * (-len(raw) % 4))
+    try:
+        key = base64.urlsafe_b64decode(raw + "=" * (-len(raw) % 4))
+    except Exception:
+        key = b""
     if len(key) != 32:
-        raise StorageError("DATA_KEY must be 32 bytes, base64 encoded")
+        raise StorageError(f"{name} must be 32 bytes, base64 encoded")
     return key
 
 
+def _key_bytes(kid: int | None = None):
+    if kid is None:
+        kid = current_kid()
+    return _decode_key("DATA_KEY_2" if kid == 2 else "DATA_KEY") if kid else None
+
+
+def current_kid() -> int:
+    """Which key slot new data is sealed with (0 = none)."""
+    if os.getenv("DATA_KEY_2", "").strip():
+        return 2
+    return 1 if os.getenv("DATA_KEY", "").strip() else 0
+
+
 def encryption_on() -> bool:
-    return _key_bytes() is not None
+    return current_kid() > 0
 
 
-def _cipher():
-    global _aead
-    if _aead is None:
+def _cipher(kid: int):
+    if kid not in _aeads:
+        k = _key_bytes(kid)
+        if k is None:
+            raise StorageError(f"Data was sealed with {'DATA_KEY_2' if kid == 2 else 'DATA_KEY'}, which is not set")
         from cryptography.hazmat.primitives.ciphers.aead import AESGCM
-        _aead = AESGCM(_key_bytes())
-    return _aead
+        _aeads[kid] = AESGCM(k)
+    return _aeads[kid]
 
 
 def _seal(key: str, value):
     """Encrypt one value. The storage key is authenticated data, so a value cannot be moved to another key."""
-    if not encryption_on():
+    kid = current_kid()
+    if not kid:
         return value
     nonce = secrets.token_bytes(12)
-    ct = _cipher().encrypt(nonce, json.dumps(value, ensure_ascii=False).encode(), key.encode())
-    return {"enc": 1, "d": base64.b64encode(nonce + ct).decode()}
+    ct = _cipher(kid).encrypt(nonce, json.dumps(value, ensure_ascii=False).encode(), key.encode())
+    out = {"enc": 1, "d": base64.b64encode(nonce + ct).decode()}
+    if kid != 1:
+        out["kid"] = kid
+    return out
 
 
 def _open(key: str, stored):
     if isinstance(stored, dict) and stored.get("enc") == 1 and "d" in stored:
-        if not encryption_on():
-            raise StorageError("Data is encrypted but DATA_KEY is not set")
         blob = base64.b64decode(stored["d"])
-        return json.loads(_cipher().decrypt(blob[:12], blob[12:], key.encode()))
+        return json.loads(_cipher(int(stored.get("kid", 1))).decrypt(blob[:12], blob[12:], key.encode()))
     return stored  # older plaintext row (encrypted on the next write, or by encrypt_existing())
 
 
@@ -428,6 +453,38 @@ def incr(key: str, ttl: int) -> int:
         return n
 
 
+def rotate_keys(limit: int = 5000) -> int:
+    """Move records sealed with the original DATA_KEY over to DATA_KEY_2. Each row is swapped only if it has
+    not changed meanwhile (compare-and-set), so nothing a user saves at the same moment is lost."""
+    if current_kid() != 2 or backend() != "postgres":
+        return 0
+    rows = _pg_run("""SELECT k, v FROM spv_kv WHERE k LIKE 'spv:%' AND (v ? 'enc') AND COALESCE(v->>'kid', '1') <> '2'
+                      LIMIT :n""", n=limit)
+    moved = 0
+    for k, v in rows:
+        try:
+            new = _seal(k, _open(k, v))
+        except Exception as e:
+            print(f"[store] could not move {k[:30]} to the new key: {type(e).__name__}")
+            continue
+        r = _pg_run("UPDATE spv_kv SET v = CAST(:new AS JSONB) WHERE k = :k AND v = CAST(:old AS JSONB) RETURNING 1",
+                    k=k, new=json.dumps(new, ensure_ascii=False), old=json.dumps(v, ensure_ascii=False))
+        moved += len(r or [])
+    if moved:
+        print(f"[store] moved {moved} records to DATA_KEY_2")
+    return moved
+
+
+def key_status() -> dict:
+    """For the super admin's status card: which key is in use and how many records still need the old one."""
+    out = {"slot": current_kid(), "old_records": None}
+    if backend() == "postgres" and current_kid() == 2:
+        rows = _pg_run("""SELECT count(*) FROM spv_kv WHERE k LIKE 'spv:%' AND (v ? 'enc')
+                          AND COALESCE(v->>'kid', '1') <> '2'""")
+        out["old_records"] = int(rows[0][0])
+    return out
+
+
 def encrypt_existing() -> int:
     """Encrypt any rows still stored as plain JSON (e.g. written before DATA_KEY was set)."""
     if not encryption_on() or backend() != "postgres":
@@ -451,6 +508,10 @@ def ensure_ready():
     _checked = True
     if backend() == "postgres":
         encrypt_existing()
+        try:
+            rotate_keys()
+        except Exception as e:  # never block the app; the next start or the daily job tries again
+            print(f"[store] key rotation paused: {type(e).__name__}")
 
 
 def purge_expired() -> int:
