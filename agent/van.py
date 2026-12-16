@@ -480,6 +480,9 @@ async def receive(key: str, request: Request):
         note_attempt(p["id"], True, link)
     else:
         age_h = int((time.time() - p["ts"]) // 3600)
-        note_attempt(p["id"], True, f"{link} - sending saved old locations ({age_h} h old), please wait")
+        note_attempt(p["id"], False if age_h >= 6 else True,
+                     f"{link} - stuck sending OLD saved locations ({age_h} h old): on the phone turn Offline "
+                     f"buffering OFF and clear Traccar's storage" if age_h >= 6 else
+                     f"{link} - sending saved old locations ({age_h} h old), please wait")
         print(f"[van] {p['id']}: {res} ({age_h} h old)")
     return {"ok": True}
