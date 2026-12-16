@@ -26,6 +26,16 @@
       "source": "/portal",
       "destination": "/app/",
       "permanent": false
+    },
+    {
+      "source": "/van",
+      "destination": "/van/",
+      "permanent": false
+    },
+    {
+      "source": "/driver",
+      "destination": "/van/",
+      "permanent": false
     }
   ],
   "headers": [
@@ -39,6 +49,19 @@
         {
           "key": "Service-Worker-Allowed",
           "value": "/app/"
+        }
+      ]
+    },
+    {
+      "source": "/van/sw.js",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "no-cache"
+        },
+        {
+          "key": "Service-Worker-Allowed",
+          "value": "/van/"
         }
       ]
     }

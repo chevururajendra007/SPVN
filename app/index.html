@@ -274,7 +274,10 @@ details summary{cursor:pointer}
 const $=id=>document.getElementById(id);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const rs=n=>'₹'+Number(n||0).toLocaleString('en-IN');
-const ls={get(k){try{return localStorage.getItem(k)}catch{return null}},set(k,v){try{localStorage.setItem(k,v)}catch{}},del(k){try{localStorage.removeItem(k)}catch{}}};
+// SPV-Van (/van/) is the same code as the portal, locked to the driver trip screen, with its own login storage
+const VAN=location.pathname.startsWith('/van'),VAN_ROLES=['driver','superadmin','principal','correspondent'];
+const lk=k=>VAN?k.replace(/^spv-/,'spvvan-'):k;
+const ls={get(k){try{return localStorage.getItem(lk(k))}catch{return null}},set(k,v){try{localStorage.setItem(lk(k),v)}catch{}},del(k){try{localStorage.removeItem(lk(k))}catch{}}};
 const ROLE={superadmin:{i:'🔑',n:'Super admin',te:'సూపర్ అడ్మిన్'},parent:{i:'👨‍👩‍👧',n:'Parent',te:'తల్లిదండ్రులు'},teacher:{i:'🧑‍🏫',n:'Class teacher',te:'ఉపాధ్యాయులు'},
   principal:{i:'🏫',n:'Principal',te:'ప్రధానోపాధ్యాయులు'},correspondent:{i:'🏛️',n:'Correspondent',te:'కరస్పాండెంట్'},admin:{i:'🛠️',n:'Admin',te:'అడ్మిన్'},driver:{i:'🚐',n:'Van driver',te:'వ్యాన్ డ్రైవర్'}};
 const TABS={
@@ -330,6 +333,9 @@ async function verify(){
   $('verifyBtn').disabled=false;
 }
 function afterLogin(r){S.token=r.token;ls.set('spv-token',r.token);
+    if(VAN){r.roles=r.roles.filter(x=>VAN_ROLES.includes(x.role));
+      if(!r.roles.length){const m='This mobile is not saved as a van driver. Ask the school office to add it in Bus routes. · ఈ నంబర్ డ్రైవర్‌గా నమోదు కాలేదు.';logout();$('err1').textContent=m;$('err2')&&($('err2').textContent=m);return}
+      const d=r.roles.find(x=>x.role==='driver');if(d)return enter('driver')}
     S.roles=r.roles;if(r.roles.length===1)return enter(r.roles[0].role);
     ['stepOtp','stepWa','stepPhone'].forEach(i=>$(i).classList.add('hidden'));$('stepRole').classList.remove('hidden');$('roleList').innerHTML='';
     r.roles.forEach(x=>{const b=document.createElement('button');b.className='rolebtn';
@@ -380,6 +386,7 @@ function logout(){clearInterval(S.timer);if(TRIP.on)tripLocalStop();ls.del('spv-
 $('logout').onclick=logout;
 
 async function enter(role){
+  if(VAN&&!VAN_ROLES.includes(role))role='driver';
   S.role=role;ls.set('spv-role',role);
   try{S.me=await api('/api/portal/me')}catch(e){
     if(/^\[passkey-(setup|unlock)\]/.test(e.message))return passkeyStep(e.message.includes('setup')?'setup':'unlock',e.message);
@@ -390,8 +397,10 @@ async function enter(role){
   $('who').textContent=S.me.active.name||ROLE[S.role].n;
   $('whoRole').textContent=ROLE[S.role].n+(S.me.active.class?` · Class ${S.me.active.class}`:'')+' · +91 '+S.me.phone;
   const sel=$('roleSel');sel.innerHTML='';sel.classList.toggle('hidden',S.me.roles.length<2);
+  if(VAN){S.me.roles=S.me.roles.filter(x=>VAN_ROLES.includes(x.role));sel.classList.toggle('hidden',S.me.roles.length<2)}
   S.me.roles.forEach(x=>{const o=document.createElement('option');o.value=x.role;o.textContent=ROLE[x.role].n;o.selected=x.role===S.role;sel.appendChild(o)});
   sel.onchange=()=>{S.chat=[];enter(sel.value)};
+  if(VAN){$('tabs').innerHTML='';$('tabs').classList.add('hidden');if(ls.get('spv-trip'))tripResume();return show('trip')}
   $('tabs').innerHTML='';TABS[S.role].forEach(([k,l])=>{const b=document.createElement('button');b.textContent=l;b.dataset.t=k;b.onclick=()=>show(k);$('tabs').appendChild(b)});
   if(['driver','superadmin','principal','correspondent'].includes(S.role)&&ls.get('spv-trip')){tripResume();if(TABS[S.role].some(x=>x[0]==='trip'))return show('trip')}
   show(TABS[S.role][0][0]);
@@ -941,7 +950,10 @@ function ago(s){return s<60?'just now':s<3600?Math.floor(s/60)+' min ago':Math.f
 function loadLeaflet(){if(window.L)return Promise.resolve();return new Promise(ok=>{const l=document.createElement('link');l.rel='stylesheet';l.href='https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css';document.head.appendChild(l);
   const s=document.createElement('script');s.src='https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js';s.onload=ok;s.onerror=ok;document.head.appendChild(s);setTimeout(ok,6000)})}
 
-if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js',{scope:'/app/'}).catch(()=>{});
+if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js',{scope:VAN?'/van/':'/app/'}).catch(()=>{});
+if(VAN){document.querySelector('#login .brand h1').textContent='SPV-Van';
+  document.querySelector('#login .brand p').textContent='Van driver app · వ్యాన్ డ్రైవర్ యాప్ · Sri Pragathi Vidyaniketan, Kota';
+  document.querySelector('#stepPhone .sub').textContent='Drivers: use the mobile number the school saved for your van. · స్కూల్ మీ వ్యాన్‌కు నమోదు చేసిన నంబర్ ఇవ్వండి.'}
 if(S.token&&S.role)enter(S.role);
 </script>
 </body>

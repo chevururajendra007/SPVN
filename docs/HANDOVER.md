@@ -107,6 +107,12 @@ report cards/PDFs, push notifications, student logins, SMS OTP (WhatsApp/testing
 - Safety limits: one lookup per ~11 m square (cached 30 days), no new lookup while a van moved < 60 m,
   and at most `GEO_DAILY_MAX` (default 300) Google lookups per day (~9,000/month).
 
+## SPV-Van driver app (https://spvn.vercel.app/van/)
+- Separate installable app for drivers: own name "SPV-Van", icon with a VAN badge, own login. Opens straight to the
+  trip screen; only numbers saved as a route's driver (and principal / correspondent / super admin, for testing) can
+  log in. Install: open the link in Chrome on the driver's phone → ⋮ → Add to Home screen / Install app.
+- It is built from the portal: after changing app/, run `python3 scripts/make_van_app.py` (a test fails otherwise).
+
 ## Driver trip mode (recommended way to track the vans with phones)
 - Principal → Bus routes → "Set GPS phone & driver": enter the driver's name and **mobile**. That mobile can now log in
   to the portal (OTP) and gets only one tab: **Trip**.
