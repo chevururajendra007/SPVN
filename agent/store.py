@@ -144,7 +144,26 @@ def _pg_conn():
 _pg_lock = threading.RLock()  # one connection per instance; requests run in parallel threads
 
 
+_TIMING = None  # set below (per request: [queries, ms])
+
+
+def timing() -> tuple[int, float]:
+    t = _TIMING.get() if _TIMING else None
+    return (t[0], t[1]) if t else (0, 0.0)
+
+
 def _pg_run(sql, **params):
+    t0 = time.perf_counter()
+    try:
+        return _pg_run_inner(sql, **params)
+    finally:
+        t = _TIMING.get() if _TIMING else None
+        if t is not None:
+            t[0] += 1
+            t[1] += (time.perf_counter() - t0) * 1000
+
+
+def _pg_run_inner(sql, **params):
     global _pg
     with _pg_lock:
         for attempt in (1, 2, 3):  # reconnect if Neon closed an idle connection or a pooled query broke
@@ -220,8 +239,12 @@ _REQ_CACHE: contextvars.ContextVar = contextvars.ContextVar("spv_req_cache", def
 _MISS = object()
 
 
+_TIMING = contextvars.ContextVar("spv_db_timing", default=None)
+
+
 def begin_request():
-    """Start a fresh read cache for this request (called by the web middleware)."""
+    """Start a fresh read cache (and query timer) for this request (called by the web middleware)."""
+    _TIMING.set([0, 0.0])
     return _REQ_CACHE.set({})
 
 

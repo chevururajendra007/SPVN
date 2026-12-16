@@ -134,7 +134,7 @@ def vans(route_list: list[dict], only_routes: set | None = None) -> list[dict]:
             r = dict(r, phone_on={"age_s": int(now - hb["ts"]), "battery": hb.get("battery"),
                                   "charging": hb.get("charging")})
         if pos:
-            pos["place"] = place_name(pos["lat"], pos["lon"], r.get("device_id"))
+            pos["place"] = place_name(pos["lat"], pos["lon"], r.get("device_id"), lookup=False)
             pos["near_stop"] = nearest_stop(pos, r.get("stops"))
         trip = trip_get(r["id"])
         if trip:
@@ -303,8 +303,10 @@ def _lookup(lat: float, lon: float) -> str:
     return _format_place(d.get("address") or {}, d.get("name") or "", d.get("category") or d.get("type") or "")
 
 
-def place_name(lat: float, lon: float, dev: str | None = None) -> str | None:
-    """Street / area name for a van position. None while not known yet (next refresh fills it in)."""
+def place_name(lat: float, lon: float, dev: str | None = None, lookup: bool = True) -> str | None:
+    """Street / area name for a van position. None while not known yet (next refresh fills it in).
+    Screens call it with lookup=False (saved names only, never waits on the map service); the lookup
+    itself happens when the van's phone sends its position."""
     if os.getenv("GEOCODE", "on").lower() in ("off", "0", "false"):
         return None
     google = _provider() in ("google", "ola")  # paid-tier providers: daily cap, no 1-per-second rule
@@ -314,6 +316,8 @@ def place_name(lat: float, lon: float, dev: str | None = None) -> str | None:
             return last["name"] or None
     key = _geo_key(lat, lon)
     hit = store.get(key)
+    if hit is None and not lookup:
+        return (store.get(f"geo5:last:{dev}") or {}).get("name") if dev else None
     if hit is None:
         if not google and store.get("geo:busy"):  # OpenStreetMap: max one lookup per second
             return (store.get(f"geo5:last:{dev}") or {}).get("name") if dev else None
@@ -424,6 +428,8 @@ def driver_point(route: dict, f: dict) -> str:
          "battery": None if batt is None else round(batt), "received": time.time(), "acc": _num(f.get("acc")),
          "via": "trip"}
     res = save_point(p)
+    if res == "ok":
+        place_name(p["lat"], p["lon"], dev)  # name the street now, so screens never wait for it
     note_attempt(dev, True, "driver trip mode - live" if res == "ok" else f"driver trip mode - {res}")
     return res
 
@@ -523,6 +529,7 @@ async def receive(key: str, request: Request):
     res = save_point(p)  # unknown phones are kept as "Unassigned phone" until linked to a route
     link = "linked" if p["id"] in known else "not linked to a route yet"
     if res == "ok":
+        place_name(p["lat"], p["lon"], p["id"])  # name the street now, so screens never wait for it
         note_attempt(p["id"], True, link)
     else:
         age_h = int((time.time() - p["ts"]) // 3600)

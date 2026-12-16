@@ -148,3 +148,9 @@ report cards/PDFs, push notifications, student logins, SMS OTP (WhatsApp/testing
   list as Excel, edit it, upload: the portal shows new / changed / problem rows first and saves only after "Save".
   Fee column and "replace class" (removes students not in the file) are principal-level only. Uploads never create
   management roles. Accepts .xlsx and .csv; common column names (Adm No, Father Name, Mobile, Village…) are understood.
+- **Install & updates**: the login screen shows "Install the app" (button on Android / computers, step-by-step on iPhone,
+  "open in Chrome" inside WhatsApp). Each release bumps `APP_VERSION` in agent/version.py **and** app/index.html (a test
+  checks they match); open apps then show "Update available". Set `MIN_VERSION` to the new version to force everyone to
+  update (blocking screen) — use for security or data-format changes.
+- **Speed**: van street names are looked up when the van's phone reports, never while a screen loads. Every API answer
+  carries a `Server-Timing` header (database queries and time); requests over 1.5 s are logged as `[slow]`.

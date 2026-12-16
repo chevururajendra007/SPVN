@@ -24,3 +24,13 @@ def test_van_app_identity():
         assert (ROOT / "van" / "icons" / i).stat().st_size > 1000
     v = json.loads((ROOT / "vercel.json").read_text())
     assert any(h["source"] == "/van/sw.js" for h in v["headers"])
+
+
+def test_app_version_matches_server():
+    import re
+    import sys
+    sys.path.insert(0, str(ROOT / "agent"))
+    import version
+    page = (ROOT / "app" / "index.html").read_text()
+    assert re.search(r"const APP_VERSION='([^']+)'", page).group(1) == version.APP_VERSION, "bump both"
+    assert version.MIN_VERSION <= version.APP_VERSION

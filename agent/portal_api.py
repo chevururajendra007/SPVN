@@ -15,6 +15,7 @@ Permissions (least privilege):
   teacher        own class only;  parent: own children only
 """
 import json
+import time
 import os
 
 from fastapi import APIRouter, Header, HTTPException, Request
@@ -53,8 +54,14 @@ def install(app):
         tok = store.begin_request()
         import push
         ptok = push.begin()
+        t0 = time.perf_counter()
         try:
             resp = await call_next(request)
+            q, dbms = store.timing()
+            total = (time.perf_counter() - t0) * 1000
+            resp.headers["Server-Timing"] = f"db;desc=\"{q} queries\";dur={dbms:.0f}, app;dur={total:.0f}"
+            if total > 1500:
+                print(f"[slow] {request.method} {request.url.path} {total:.0f} ms, db {q} queries {dbms:.0f} ms")
             try:
                 push.flush(ptok)
                 ptok = None
@@ -1003,3 +1010,12 @@ def upload_template(kind: str, cls: int = 0, authorization: str = Header(None), 
     return Response(uploads.template(kind, cls or None),
                     media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
                     headers={"Content-Disposition": f'attachment; filename="{name}"'})
+
+
+# ---------------------------------------------------------------- app version (update banner / forced update)
+@router.get("/api/version")
+def app_version():
+    import version
+    from fastapi.responses import JSONResponse
+    return JSONResponse({"version": version.APP_VERSION, "min_version": version.MIN_VERSION, "notes": version.NOTES},
+                        headers={"Cache-Control": "no-store"})
