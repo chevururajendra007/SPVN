@@ -44,9 +44,23 @@ def public_key() -> str:
     return keys()["public"]
 
 
+# Real browser push services only: the server POSTs to this address, so it must never be an internal one (SSRF).
+PUSH_HOSTS = ("fcm.googleapis.com", "android.googleapis.com", "updates.push.services.mozilla.com",
+              "web.push.apple.com", ".notify.windows.com", ".push.samsungbrowser.com")
+
+
+def _push_host_ok(endpoint: str) -> bool:
+    from urllib.parse import urlparse
+    u = urlparse(endpoint)
+    h = (u.hostname or "").lower()
+    return u.scheme == "https" and u.port in (None, 443) and not u.username and \
+        any(h == x or (x.startswith(".") and h.endswith(x)) for x in PUSH_HOSTS)
+
+
 def subscribe(phone: str, sub: dict, label: str = "") -> int:
-    if not isinstance(sub, dict) or not str(sub.get("endpoint", "")).startswith("https://") \
-            or not (sub.get("keys") or {}).get("p256dh") or not (sub.get("keys") or {}).get("auth"):
+    if not isinstance(sub, dict) or not _push_host_ok(str(sub.get("endpoint", ""))[:1000]) \
+            or not (sub.get("keys") or {}).get("p256dh") or not (sub.get("keys") or {}).get("auth") \
+            or len(str(sub["keys"]["p256dh"])) > 200 or len(str(sub["keys"]["auth"])) > 100:
         raise ValueError("Invalid notification subscription")
     subs = [s for s in (store.get(f"push:subs:{phone}", []) or []) if s["endpoint"] != sub["endpoint"]]
     subs.insert(0, {"endpoint": sub["endpoint"], "keys": {"p256dh": sub["keys"]["p256dh"], "auth": sub["keys"]["auth"]},

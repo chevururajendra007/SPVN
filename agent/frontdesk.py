@@ -4,6 +4,7 @@ Anyone can send one from the public website; logged-in parents book from the por
 (principal, correspondent, super admin, admin) sees them in the portal, calls or WhatsApps back, and marks
 them confirmed / done. Parents with phone alerts turned on are told when their appointment is confirmed.
 """
+import os
 import re
 import time
 from datetime import date, timedelta
@@ -30,7 +31,7 @@ def create(f: dict, ip: str = "", parent_phone: str | None = None) -> dict:
     phone = parent_phone or norm_phone(str(f.get("phone", "")))
     if len(name) < 2:
         raise ValueError("Please enter your name")
-    if not (valid_mobile(phone) or phone.startswith("5")):
+    if not valid_mobile(phone):
         raise ValueError("Please enter a valid 10-digit mobile number")
     day = str(f.get("date") or "").strip()
     if day:
@@ -38,24 +39,34 @@ def create(f: dict, ip: str = "", parent_phone: str | None = None) -> dict:
             d = date.fromisoformat(day)
         except ValueError:
             raise ValueError("Choose a date")
-        if not date.today() <= d <= date.today() + timedelta(days=60):
+        import school
+        t0 = date.fromisoformat(school.today())  # India date, not the server's UTC date
+        if not t0 <= d <= t0 + timedelta(days=60):
             raise ValueError("Choose a date within the next 2 months")
         if d.weekday() == 6:
             raise ValueError("The school is closed on Sundays. Please choose another day.")
     if kind in ("visit", "teacher", "principal") and not day:
         raise ValueError("Choose a preferred date")
-    # simple abuse limits: per IP and per phone, per day
-    today = time.strftime("%Y-%m-%d")
-    for key in (f"fd:ip:{ip}:{today}", f"fd:ph:{phone}:{today}"):
-        n = store.get(key) or 0
-        if n >= 5:
+    # abuse limits (atomic): per network and per phone per day, and a daily ceiling for the whole website
+    import school
+    today = school.today()
+    limits = [(f"fd:ph:{phone}:{today}", 5), (f"fd:ip:{ip or 'none'}:{today}", 5 if ip else 20)]
+    if not parent_phone:
+        limits.append((f"fd:all:{today}", int(os.getenv("FRONTDESK_DAILY_MAX", "150"))))
+    for key, cap in limits:
+        if store.incr(key, 2 * 86400) > cap:
             raise ValueError("Too many requests today. Please call the school office.")
-        store.set(key, n + 1, ttl=2 * 86400)
     item = {"id": f"fd{int(time.time() * 1000)}", "at": int(time.time()), "kind": kind, "name": name, "phone": phone,
             "child": _clean(f.get("child"), 60), "cls": _clean(f.get("cls"), 30), "date": day,
             "slot": f.get("slot") if f.get("slot") in SLOTS else "", "msg": _clean(f.get("msg"), 500),
             "status": "new", "from": "parent portal" if parent_phone else "website"}
-    store.push("frontdesk", item, cap=MAX_ITEMS)
+    def add(cur):  # when full, drop the oldest CLOSED items first, never unanswered ones
+        out = [item] + cur
+        if len(out) > MAX_ITEMS:
+            closed = [x["id"] for x in reversed(out) if x["status"] != "new"][:len(out) - MAX_ITEMS]
+            out = [x for x in out if x["id"] not in set(closed)][:MAX_ITEMS]
+        return out
+    store.update("frontdesk", add, [])
     return {"ok": True, "id": item["id"], "kind": KINDS[kind]}
 
 
@@ -71,12 +82,17 @@ def mine(phone: str) -> list[dict]:
 def decide(fid: str, status: str, note: str, by: str) -> dict:
     if status not in STATUSES:
         raise ValueError("Unknown status")
-    all_ = store.get("frontdesk", []) or []
-    it = next((x for x in all_ if x["id"] == fid), None)
-    if not it:
-        raise ValueError("Not found")
-    it.update(status=status, note=_clean(note, 300), by=by, decided=int(time.time()))
-    store.set("frontdesk", all_)
+    got = {}
+
+    def change(all_):
+        it = next((x for x in all_ if x["id"] == fid), None)
+        if not it:
+            raise ValueError("Not found")
+        it.update(status=status, note=_clean(note, 300), by=by, decided=int(time.time()))
+        got["it"] = it
+        return all_
+    store.update("frontdesk", change, [])
+    it = got["it"]
     if status in ("confirmed", "declined") and it["kind"] in ("visit", "teacher", "principal"):
         import notify
         when = f" on {it['date']}" + (f" ({it['slot']})" if it.get("slot") else "") if it.get("date") else ""

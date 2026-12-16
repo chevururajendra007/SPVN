@@ -49,3 +49,30 @@ GRANT USAGE ON SCHEMA public TO spv_app;
 GRANT SELECT, INSERT, UPDATE, DELETE ON spv_kv TO spv_app;
 ```
 (The table must already exist: open the portal once before switching.)
+
+## Pen test and hardening (December 2026)
+
+An independent review plus a pen test (every API route called as anonymous, parent, teacher, a parent
+claiming to be principal, and with a tampered token; IDOR and chat prompt-injection probes; dependency CVE
+audit; live header and file-exposure checks). Access control held everywhere. Fixed:
+
+- **Login codes**: every OTP attempt is counted atomically before the code is checked; 5 tries per code,
+  10 per number per hour (resending doesn't reset it), 40 per network per hour; OTP sends limited too.
+- **Sessions**: staff (admin, principal, correspondent, super admin) logins last 30 days; parents/teachers
+  365. "Log out on all devices" (Logout menu) and "Sign out everywhere" for a lost phone (Team tab) cut off
+  every existing login of that number on the server.
+- **No lost updates**: fee approvals, student edits, uploads, staff roles, van positions, message lists
+  are saved under a database lock; a fee entry is approved only once even if two people press at once.
+- **Admin changes that move access** (a parent's mobile, a driver's mobile) alert the principal,
+  correspondent and the old number.
+- **Fail closed**: on Vercel the app refuses to store data if DATA_KEY is missing.
+- **Website hardening**: Content-Security-Policy (scripts can talk only to this site), no framing
+  (clickjacking), nosniff, strict referrer, permissions policy; server code, tests and docs are no longer
+  downloadable from the website; the API map (/docs, /openapi.json) is off; map library self-hosted.
+- **Inputs**: Excel "zip bombs" refused; public enquiry form accepts only real mobiles and has a daily
+  ceiling; push sign-ups accepted only for real browser push services (no SSRF); chat history capped.
+- **Van GPS**: wrong-key guessing is throttled; impossible jumps (faster than 140 km/h) are ignored.
+- **Dependencies pinned**; pypdf upgraded (25 known CVEs in the old version). Expired rows purged daily.
+
+**Still open (owner decision):** OTP_DEV_MODE=true shows the login code on screen. Anyone who knows a
+registered mobile number can log in as that person. Set an SMS/WhatsApp OTP sender, then set it to false.

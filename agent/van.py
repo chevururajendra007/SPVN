@@ -80,35 +80,49 @@ def parse(fields: dict, body: dict | None) -> dict:
 OLD_POINT = 6 * 3600  # Traccar Client uploads its offline backlog (oldest first); skip points older than this
 
 
+MAX_KMH = 140  # a school van can't move faster: a jump like this is a fake or broken point
+
+
 def save_point(p: dict) -> str:
     """Keep only the newest position as 'latest'. Old buffered points are accepted (so the phone
-    deletes them) but never shown as the van's current place."""
+    deletes them) but never shown as the van's current place. The shared 'latest' record is changed
+    under a lock, so three vans reporting at the same moment never overwrite each other."""
     now = time.time()
     if p["ts"] > now + 300:      # phone clock ahead: trust the server time
         p["ts"] = now
     if now - p["ts"] > OLD_POINT:
         return "old point from the phone's backlog - skipped"
-    latest = store.get("van:latest", {}) or {}
-    cur = latest.get(p["id"])
-    if cur and cur.get("ts", 0) > p["ts"]:
-        return "older than the last position - skipped"
-    if cur and (p.get("acc") or 0) > BAD_ACCURACY and (cur.get("acc") or 0) <= BAD_ACCURACY \
-            and p["ts"] - cur.get("fix_ts", cur["ts"]) < GOOD_KEEP:
-        cur["ts"] = p["ts"]  # phone is alive; keep the good GPS point as the position
-        cur["battery"] = p.get("battery", cur.get("battery"))
-        latest[p["id"]] = cur
-        store.set("van:latest", latest)
-        return "rough location (no GPS lock) - kept last GPS point"
-    if (p.get("acc") or 0) <= BAD_ACCURACY:
-        p["fix_ts"] = p["ts"]
-    elif cur and cur.get("fix_ts"):
-        p["fix_ts"] = cur["fix_ts"]
-    if p.get("kmh") is None and cur:  # some phones send no speed: work it out from the last point
-        dt = p["ts"] - cur.get("fix_ts", cur["ts"])  # time since the point we actually measured
-        if 0 < dt < 600:
-            p["kmh"] = round(_km(cur, p) / (dt / 3600), 1)
-    latest[p["id"]] = p
-    store.set("van:latest", latest)
+    out = {"r": "ok"}
+
+    def change(latest):
+        cur = latest.get(p["id"])
+        if cur and cur.get("ts", 0) > p["ts"]:
+            out["r"] = "older than the last position - skipped"
+            return latest
+        if cur and (p.get("acc") or 0) > BAD_ACCURACY and (cur.get("acc") or 0) <= BAD_ACCURACY \
+                and p["ts"] - cur.get("fix_ts", cur["ts"]) < GOOD_KEEP:
+            cur["ts"] = p["ts"]  # phone is alive; keep the good GPS point as the position
+            cur["battery"] = p.get("battery", cur.get("battery"))
+            out["r"] = "rough location (no GPS lock) - kept last GPS point"
+            return latest
+        if cur and cur.get("fix_ts") and (p.get("acc") or 0) <= BAD_ACCURACY:
+            dt = p["ts"] - cur["fix_ts"]
+            if 0 < dt < 600 and _km(cur, p) > 0.3 and _km(cur, p) / (dt / 3600) > MAX_KMH:
+                out["r"] = "impossible jump (faster than a van) - ignored"
+                return latest
+        if (p.get("acc") or 0) <= BAD_ACCURACY:
+            p["fix_ts"] = p["ts"]
+        elif cur and cur.get("fix_ts"):
+            p["fix_ts"] = cur["fix_ts"]
+        if p.get("kmh") is None and cur:  # some phones send no speed: work it out from the last point
+            dt = p["ts"] - cur.get("fix_ts", cur["ts"])  # time since the point we actually measured
+            if 0 < dt < 600:
+                p["kmh"] = round(_km(cur, p) / (dt / 3600), 1)
+        latest[p["id"]] = p
+        return latest
+    store.update("van:latest", change, {})
+    if out["r"] != "ok":
+        return out["r"]
     trail = [t for t in (store.get(f"van:trail:{p['id']}", []) or []) if now - t[2] < OLD_POINT]
     trail.insert(0, [p["lat"], p["lon"], p["ts"]])
     store.set(f"van:trail:{p['id']}", trail[:TRAIL])
@@ -455,9 +469,8 @@ def status_text(items: list[dict]) -> str:
 # ---------------------------------------------------------------- receiver
 def note_attempt(dev: str, ok: bool, reason: str):
     """Last attempts per phone, so the principal can see in Bus routes whether a phone is reaching us."""
-    items = [x for x in (store.get("van:attempts", []) or []) if x["id"] != dev]
-    items.insert(0, {"id": dev[:40], "ok": ok, "reason": reason, "at": time.time()})
-    store.set("van:attempts", items[:15])
+    rec = {"id": dev[:40], "ok": ok, "reason": reason, "at": time.time()}
+    store.update("van:attempts", lambda items: ([rec] + [x for x in items if x["id"] != dev])[:15], [])
     print(f"[van] {'ok' if ok else 'rejected'} device={dev[:40]} {reason}")
 
 
@@ -489,9 +502,13 @@ async def receive(key: str, request: Request):
     expected = os.getenv("VAN_KEY", "")
     if not expected:
         raise HTTPException(503, "VAN_KEY is not set on the server")
-    if not hmac.compare_digest(key, expected):
-        note_attempt(dev_hint, False, "wrong server URL (key)")
-        raise HTTPException(403, "wrong key")
+    if not hmac.compare_digest(key.encode(), expected.encode()):
+        # Rate-limit guessing; log only the first few per network so a flood can't fill the panel or the DB.
+        ip = (request.headers.get("x-real-ip") or request.headers.get("x-forwarded-for", "").split(",")[0]).strip()
+        n = store.incr(f"vanbad:{ip or 'none'}", 3600)
+        if n <= 3:
+            note_attempt(dev_hint, False, "wrong server URL (key)")
+        raise HTTPException(429 if n > 30 else 403, "wrong key")
     if "notificationToken" in fields and "lat" not in fields:  # Traccar start-up message, no location yet
         import school
         note_attempt(school.devkey(dev_hint), True, "phone started - waiting for its first GPS location")
@@ -506,10 +523,9 @@ async def receive(key: str, request: Request):
         hb_ts = _ts(fields.get("timestamp"))
         if dev and dev != "unknown" and time.time() - hb_ts < OLD_POINT:
             batt = _num(fields.get("batt"))
-            alive = store.get("van:alive", {}) or {}
-            alive[dev] = {"ts": hb_ts, "battery": None if batt is None else round(batt),
-                          "charging": str(fields.get("charge", "")).lower() == "true"}
-            store.set("van:alive", alive)
+            rec = {"ts": hb_ts, "battery": None if batt is None else round(batt),
+                   "charging": str(fields.get("charge", "")).lower() == "true"}
+            store.update("van:alive", lambda alive: dict(alive, **{dev: rec}), {})
             note_attempt(dev, True, f"phone on - waiting for GPS signal (battery {fields.get('batt', '?')}%)")
         else:
             note_attempt(dev or "unknown", True, "old saved message without location - cleared")
@@ -531,6 +547,8 @@ async def receive(key: str, request: Request):
     if res == "ok":
         place_name(p["lat"], p["lon"], p["id"])  # name the street now, so screens never wait for it
         note_attempt(p["id"], True, link)
+    elif not res.startswith("older") and not res.startswith("old point"):
+        note_attempt(p["id"], True, f"{link} - {res}")
     else:
         age_h = int((time.time() - p["ts"]) // 3600)
         note_attempt(p["id"], False if age_h >= 6 else True,

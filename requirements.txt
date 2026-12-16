@@ -1,11 +1,15 @@
-# Vercel installs these for api/index.py (the website itself needs nothing)
-fastapi
-python-dotenv
-pg8000          # Postgres (Neon) - pure Python driver
-openpyxl        # Excel import in the admin portal
-cryptography    # AES-256-GCM encryption of stored data
-pypdf           # read text from lesson PDFs
-webauthn        # admin passkeys (fingerprint / Windows Hello)
-pywebpush       # free phone notifications (homework, attendance) to the portal app
-langchain-core
-langchain-ollama
+# Vercel installs these for api/index.py (the website itself needs nothing).
+# Pinned to the versions the tests pass with, so a new release can't break a deploy; update on purpose.
+fastapi==0.168.1
+starlette==1.7.0
+pydantic==2.13.5
+python-dotenv==1.2.3
+pg8000==1.31.8          # Postgres (Neon) - pure Python driver
+openpyxl==3.1.5         # Excel import in the admin portal
+cryptography==50.0.1    # AES-256-GCM encryption of stored data
+pypdf==7.4.0            # read text from lesson PDFs
+webauthn==3.0.1         # admin passkeys (fingerprint / Windows Hello)
+pywebpush==2.5.0        # free phone notifications (homework, attendance) to the portal app
+py-vapid==1.9.6
+langchain-core==1.9.5
+langchain-ollama==1.2.0

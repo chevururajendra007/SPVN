@@ -125,7 +125,8 @@ def offline_answer(message: str) -> str:
         return ("To send an admission enquiry, please fill in the Admission enquiry form on this page "
                 "(parent name, phone, child's name and class) or visit the school office in Kota.")
     if any(k in q for k in ("marks", "attendance", "result")):
-        return "For your child's marks and attendance, parent login is coming soon in the SPV app."
+        return ("For your child's marks, attendance, homework and van, log in to the SPV app at spvn.vercel.app/app "
+                "with the parent mobile number saved at the school.")
     info = get_school_info(message)
     return re.sub(r"^\[\w+\] ", "", info, flags=re.M)
 

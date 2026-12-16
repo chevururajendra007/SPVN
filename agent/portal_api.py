@@ -14,6 +14,7 @@ Permissions (least privilege):
   Teachers never receive amounts; parents see only their own children's fees.
   teacher        own class only;  parent: own children only
 """
+import hmac
 import json
 import time
 import os
@@ -233,6 +234,25 @@ def status(oidc: str | None = None):
     return {"storage": h, "otp_dev_mode": auth.dev_mode(), "otp_sender": notify.otp_ready(),
             "whatsapp": "api" if notify.api_ready() else "one-tap", "jwt": bool(os.getenv("JWT_SECRET")),
             "van_key": bool(os.getenv("VAN_KEY")), "lesson_ai": lessons.ai_ready(oidc)}
+
+
+class SignOutIn(BaseModel):
+    phone: str | None = None
+
+
+@router.post("/api/portal/signout-all")
+def signout_all(body: SignOutIn, authorization: str = Header(None), x_role: str = Header(None)):
+    """Without a phone: sign out every device of my own number. With a phone: principal / correspondent /
+    super admin cut off another number's logins (lost phone, staff who left)."""
+    c = ctx(authorization, x_role, ALL + ("driver",), passkey=False)
+    target = body.phone or c["phone"]
+    if auth.norm_phone(target) != c["phone"] and c["role"] not in APPROVERS:
+        raise HTTPException(403, "Only the principal, correspondent or super admin can sign out another number.")
+    try:
+        auth.sign_out_everywhere(target, c["phone"])
+    except auth.AuthError as e:
+        raise HTTPException(e.status, str(e))
+    return {"ok": True}
 
 
 @router.get("/api/portal/me")
@@ -462,15 +482,22 @@ def post_update(body: TextIn, authorization: str = Header(None), x_role: str = H
     return res
 
 
-@router.get("/api/portal/outbox")
-def outbox(kind: str = "", authorization: str = Header(None), x_role: str = Header(None)):
-    c = ctx(authorization, x_role, ("teacher",) + MGMT)
+def _my_outbox(c) -> list[dict]:
     items = store.get("outbox", []) or []
     if c["role"] not in FEE_ROLES:  # fee reminders contain amounts
         items = [m for m in items if m["kind"] != "fee"]
+    if c["role"] not in APPROVERS:  # security notices go to the principal, not through the office's hands
+        items = [m for m in items if m["kind"] != "security"]
     if c["role"] == "teacher":  # a teacher sees only messages for their class's parents
         mine = {s["phone"] for s in school.class_students(c["class"])}
         items = [m for m in items if m["to"] in mine]
+    return items
+
+
+@router.get("/api/portal/outbox")
+def outbox(kind: str = "", authorization: str = Header(None), x_role: str = Header(None)):
+    c = ctx(authorization, x_role, ("teacher",) + MGMT)
+    items = _my_outbox(c)
     if kind:
         items = [m for m in items if m["kind"] == kind]
     return {"mode": "api" if notify.api_ready() else "one-tap", "items": items[:150]}
@@ -479,6 +506,8 @@ def outbox(kind: str = "", authorization: str = Header(None), x_role: str = Head
 @router.post("/api/portal/outbox/{mid}/sent")
 def outbox_sent(mid: str, authorization: str = Header(None), x_role: str = Header(None)):
     c = ctx(authorization, x_role, ("teacher",) + MGMT)
+    if not any(m["id"] == mid for m in _my_outbox(c)):  # only messages this person may see (review L3)
+        raise HTTPException(404, "Message not found")
     return {"ok": notify.mark_sent(mid, c["phone"])}
 
 
@@ -548,8 +577,12 @@ class StudentIn(BaseModel):
 @router.put("/api/portal/students/{sid}")
 def student_update(sid: str, body: StudentIn, authorization: str = Header(None), x_role: str = Header(None)):
     c = ctx(authorization, x_role, EDITORS)
+    old = school.student(sid) or {}
     s = _err(school.update_student, sid, body.fields(), c["phone"], c["role"] in APPROVERS)
     auth.audit(c["phone"], "student_edit", {"student": sid})
+    if old.get("phone") and s.get("phone") != old.get("phone"):
+        _alert_contact_change(c, f"{s['name']} (class {s['class']}): parent mobile changed from "
+                                 f"…{old['phone'][-4:]} to …{str(s.get('phone'))[-4:]}", old["phone"])
     return school.card(s, True)
 
 
@@ -619,7 +652,27 @@ def vans_list(authorization: str = Header(None), x_role: str = Header(None)):
 @router.put("/api/portal/vans/{rid}")
 def van_save(rid: str, body: VanIn, authorization: str = Header(None), x_role: str = Header(None)):
     c = ctx(authorization, x_role, VAN_EDITORS)
-    return _err(school.save_van, rid, body.model_dump(), c["phone"])
+    old = next((r for r in school.routes() if r["id"] == rid), {}) or {}
+    r = _err(school.save_van, rid, body.model_dump(), c["phone"])
+    if auth.norm_phone(r.get("driver_phone") or "") != auth.norm_phone(old.get("driver_phone") or ""):
+        auth.audit(c["phone"], "driver_phone_change", {"route": rid})
+        _alert_contact_change(c, f"{r.get('name') or rid}: van driver mobile changed to …{str(r.get('driver_phone') or '-')[-4:]}",
+                              old.get("driver_phone"))
+    return r
+
+
+def _alert_contact_change(c, what: str, old_phone: str | None):
+    """A login-granting number changed: tell the principal/correspondent and the old number, so a misuse of
+    an admin session can't silently move a child's data to another phone (review M1)."""
+    who = f"{c.get('name') or 'Office'} ({c['role']})"
+    msg = f"SPV Portal security notice: {what} by {who}. If this was not expected, call the school office."
+    tell = {m["phone"] for m in school.team() if m["role"] in ("principal", "correspondent")}
+    tell |= {p for p in (os.getenv("PRINCIPAL_PHONES", "") + "," + os.getenv("CORRESPONDENT_PHONES", "")).split(",") if p.strip()}
+    if old_phone:
+        tell.add(old_phone)
+    tell.discard(c["phone"])
+    for ph in tell:
+        notify.send(auth.norm_phone(ph), msg, "security")
 
 
 @router.post("/api/portal/vans")
@@ -765,7 +818,7 @@ def practicals_done(body: PracticalDoneIn, authorization: str = Header(None), x_
 # ---------------------------------------------------------------- agent
 class ChatIn(BaseModel):
     message: str = Field(min_length=1, max_length=2000)
-    history: list[dict] = []
+    history: list[dict] = Field(default_factory=list, max_length=20)
 
 
 @router.post("/api/portal/chat")
@@ -778,9 +831,14 @@ def chat(body: ChatIn, authorization: str = Header(None), x_role: str = Header(N
 @router.get("/api/cron/fee-reminders")
 def cron_fee(authorization: str = Header(None)):
     secret = os.getenv("CRON_SECRET", "")
-    if not secret or authorization != f"Bearer {secret}":
+    if not secret or not hmac.compare_digest(authorization or "", f"Bearer {secret}"):
         raise HTTPException(401, "cron only")
-    return school.run_fee_reminders(by="cron")
+    out = school.run_fee_reminders(by="cron")
+    try:
+        out = dict(out or {}, purged=store.purge_expired())
+    except Exception as e:  # housekeeping must never block reminders
+        print(f"[cron] purge failed: {type(e).__name__}")
+    return out
 
 
 # ---------------------------------------------------------------- driver trip mode
@@ -983,8 +1041,8 @@ async def upload_data(request: Request, kind: str, cls: int = 0, replace: int = 
     body = await request.body()
     if not body or len(body) > 4_000_000:
         raise HTTPException(400, "Choose an Excel (.xlsx) or CSV file under 4 MB")
-    if cls and not 1 <= cls <= 12:
-        raise HTTPException(400, "Class must be 1 to 12")
+    if cls and not 1 <= cls <= 10:
+        raise HTTPException(400, "Class must be 1 to 10")
     try:
         res = uploads.run(kind, body, x_filename or "", cls or None, c["phone"], c["role"] in APPROVERS,
                           bool(replace), bool(apply))
@@ -993,7 +1051,10 @@ async def upload_data(request: Request, kind: str, cls: int = 0, replace: int = 
     except Exception as e:
         print(f"[upload] {type(e).__name__}: {str(e)[:200]}")
         raise HTTPException(400, "Could not read this file. Save it as .xlsx or .csv using the template.")
+    changes = res.pop("_phone_changes", [])
     if res["applied"]:
+        for label, old_ph, new_ph in changes[:200]:
+            _alert_contact_change(c, f"{label}: parent mobile changed from …{str(old_ph)[-4:]} to …{str(new_ph)[-4:]} (upload)", old_ph)
         auth.audit(c["phone"], "upload", {"kind": kind, "class": cls, "added": res.get("added_count", len(res["added"])),
                                           "updated": res.get("updated_count", len(res["updated"]))})
     return res

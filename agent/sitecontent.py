@@ -14,7 +14,7 @@ FACTS = {"recognition": 120, "register_no": 40, "udise": 20, "phone": 20, "email
          "address": 160, "whatsapp": 20}
 SECTIONS = ("teaching", "character", "beyond", "safety", "parents", "word", "voice", "ai", "gallery")
 MAX_TEXT = 1200
-DEFAULT_FACTS = {"register_no": "123456"}
+DEFAULT_FACTS = {"register_no": ""}  # shown only after the office enters the real number
 
 
 def get() -> dict:

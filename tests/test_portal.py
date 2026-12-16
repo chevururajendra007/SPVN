@@ -245,6 +245,8 @@ def test_van_gps_and_route_privacy(client):
     client.post("/api/van/loc/wrong?id=777&lat=14&lon=79")
     last = client.get("/api/portal/routes", headers=h).json()["attempts"][0]
     assert last["id"] == "777" and not last["ok"] and "key" in last["reason"]
+    import store as _st  # start this phone fresh: the points above were seconds apart (would be an "impossible jump")
+    _st.update("van:latest", lambda d: {k: v for k, v in d.items() if k != "111"}, {})
     client.post("/api/van/loc/vankey", json={"device_id": "111", "location": {
         "timestamp": "2030-01-01T00:00:00Z", "coords": {"latitude": 14.05, "longitude": 79.99, "speed": 8}}})
     import time as _t  # phone uploading its 3-week-old offline backlog must not move the van
@@ -828,7 +830,7 @@ def test_website_content_editing(client):
     pr, _ = login(client, PRINCIPAL, "principal")
     assert client.get("/api/portal/site", headers=pr).status_code == 403      # admin and super admin only
     pub = client.get("/api/public/site").json()
-    assert pub["facts"]["register_no"] == "123456" and "by" not in pub
+    assert not pub["facts"].get("register_no") and "by" not in pub  # no fake default number
     r = client.put("/api/portal/site", headers=a, json={
         "text": {"teaching.2": "Our new heading <script>x</script>", "hero.title": "Learn.\\nGrow *together*."},
         "facts": {"phone": "08624 000000", "register_no": "SPV/AP/2027"},
@@ -951,3 +953,45 @@ def test_parallel_fee_approval_counts_once_and_import_keeps_payments(client):
     school.load_data(data, by="9876543001")
     kept = school.student(s["id"])
     assert kept["fee_paid"] == before + 500 and kept["payments"]
+
+
+
+def test_fake_van_jumps_are_ignored_and_wrong_keys_throttled(client):
+    """Pen test: a spoofed point 30 km away a minute later is dropped; key guessing gets 429."""
+    import time as _t
+    import van
+    now = int(_t.time())
+    assert van.save_point({"id": "jumpy", "lat": 14.04, "lon": 79.95, "ts": now - 60, "acc": 5}) == "ok"
+    assert van.save_point({"id": "jumpy", "lat": 14.30, "lon": 79.95, "ts": now, "acc": 5}).startswith("impossible")
+    assert van.save_point({"id": "jumpy", "lat": 14.045, "lon": 79.95, "ts": now + 1, "acc": 5}) == "ok"
+    codes = [client.post(f"/api/van/loc/guess{i}?id=x&lat=14&lon=79", headers={"x-real-ip": "203.0.113.9"}).status_code
+             for i in range(35)]
+    assert codes[0] == 403 and codes[-1] == 429
+
+
+def test_pentest_regressions(client):
+    """Pen-test findings stay fixed: push SSRF, Excel zip bomb, sign-out everywhere, no public API map."""
+    import io, zipfile
+    p, _ = login(client, PARENT_A)
+    for ep in ("https://169.254.169.254/latest/meta-data", "https://localhost/x", "https://evil.example.com/fcm",
+               "https://fcm.googleapis.com.evil.com/x", "http://fcm.googleapis.com/x"):
+        sub = {"endpoint": ep, "keys": {"p256dh": "x" * 20, "auth": "y" * 8}}
+        assert client.post("/api/portal/push", headers=p, json={"subscription": sub}).status_code == 400, ep
+    # zip bomb: 100 MB of zeros squeezed into a tiny .xlsx
+    b = io.BytesIO()
+    with zipfile.ZipFile(b, "w", zipfile.ZIP_DEFLATED) as z:
+        z.writestr("xl/worksheets/sheet1.xml", b"0" * 100_000_000)
+    h, _ = login(client, PRINCIPAL, "principal")
+    r = client.post("/api/portal/upload?kind=students&cls=1", headers=dict(h, **{"X-Filename": "a.xlsx"}), content=b.getvalue())
+    assert r.status_code == 400 and "too large" in r.json()["detail"]
+    # a stolen token stops working after "log out on all devices"
+    assert client.get("/api/portal/me", headers=p).status_code == 200
+    assert client.post("/api/portal/signout-all", headers=p, json={}).json()["ok"]
+    assert client.get("/api/portal/me", headers=p).status_code == 401
+    # a parent cannot sign out someone else; the principal can
+    p2, _ = login(client, PARENT_A)
+    assert client.post("/api/portal/signout-all", headers=p2, json={"phone": PRINCIPAL}).status_code == 403
+    assert client.post("/api/portal/signout-all", headers=h, json={"phone": PARENT_A}).json()["ok"]
+    assert client.get("/api/portal/me", headers=p2).status_code == 401
+    for u in ("/docs", "/openapi.json", "/redoc"):
+        assert client.get(u).status_code == 404

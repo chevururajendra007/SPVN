@@ -36,11 +36,25 @@ ALIASES = {  # header text people actually use -> our field
 }
 
 
+def safe_xlsx(content: bytes, max_unzipped: int = 60_000_000, max_files: int = 300):
+    """Refuse 'zip bombs': a small .xlsx that unpacks to gigabytes would crash the server."""
+    import zipfile
+    try:
+        z = zipfile.ZipFile(io.BytesIO(content))
+        infos = z.infolist()
+    except zipfile.BadZipFile:
+        raise ValueError("This is not a valid Excel (.xlsx) file")
+    if len(infos) > max_files or sum(i.file_size for i in infos) > max_unzipped or \
+            any(i.compress_size and i.file_size / i.compress_size > 1000 for i in infos):
+        raise ValueError("This Excel file is too large or damaged. Save a fresh copy from the template.")
+
+
 def _rows(content: bytes, filename: str) -> list[dict]:
     if filename.lower().endswith(".csv") or content[:4] != b"PK\x03\x04":
         text = content.decode("utf-8-sig", errors="replace")
         data = list(csv.reader(io.StringIO(text)))
     else:
+        safe_xlsx(content)
         import openpyxl
         wb = openpyxl.load_workbook(io.BytesIO(content), data_only=True, read_only=True)
         ws = wb[wb.sheetnames[0]]
@@ -97,8 +111,8 @@ def run(kind: str, content: bytes, filename: str, cls: int | None, by: str, can_
                 if not name or not valid_mobile(phone):
                     raise ValueError("needs Teacher Name and a valid 10-digit Mobile")
                 tcls = int(tcls)
-                if not 1 <= tcls <= 12:
-                    raise ValueError("Class Teacher Of must be 1 to 12")
+                if not 1 <= tcls <= 10:
+                    raise ValueError("Class Teacher Of must be 1 to 10")
             except (ValueError, TypeError) as e:
                 res["errors"].append(f"Row {r['_row']}: {e if str(e) else 'Class Teacher Of must be a number'}")
                 continue
@@ -110,7 +124,8 @@ def run(kind: str, content: bytes, filename: str, cls: int | None, by: str, can_
             label = f"{name} · Class {tcls}" + (f" (replaces {', '.join(o['name'] for o in others)})" if others else "")
             (res["updated"] if old else res["added"]).append(label)
         if apply and (res["added"] or res["updated"]):
-            store.set("staff_roles", new_team)
+            store.update("staff_roles", lambda cur: [m for m in cur if m["role"] != "teacher"]
+                         + [m for m in new_team if m["role"] == "teacher"], [])
             res["applied"] = True
         res.update(added_count=len(res["added"]), updated_count=len(res["updated"]), removed_count=0)
         return res
@@ -119,6 +134,7 @@ def run(kind: str, content: bytes, filename: str, cls: int | None, by: str, can_
     by_id = {s["id"]: i for i, s in enumerate(studs)}
     routes = school.routes()
     seen = set()
+    touched = {}
     for r in rows:
         sid = (r.get("id") or "").upper()
         try:
@@ -159,13 +175,17 @@ def run(kind: str, content: bytes, filename: str, cls: int | None, by: str, can_
             if not all(same(before.get(k), new.get(k)) for k in ("name", "class", "section", "gender", "parent", "phone",
                                                                  "area", "route", "stop", "fee_total")):
                 res["updated"].append(label)
+                if before.get("phone") and str(new.get("phone")) != str(before.get("phone")):
+                    res.setdefault("_phone_changes", []).append((label, before["phone"], new.get("phone")))
                 studs[by_id[sid]] = new
+                touched[sid] = new
             else:
                 res["unchanged"] += 1
         else:
             new["sno"] = 1 + max([x.get("sno", 0) for x in studs if int(x["class"]) == int(new["class"])] + [0])
             studs.append(new)
             by_id[sid] = len(studs) - 1
+            touched[sid] = new
             res["added"].append(label)
     if kind == "students" and replace:
         if not can_fees:
@@ -176,7 +196,21 @@ def run(kind: str, content: bytes, filename: str, cls: int | None, by: str, can_
         res["removed"] = [f"{s['id']} · {s['name']}" for s in gone]
         studs = [s for s in studs if s not in gone]
     if apply and (res["added"] or res["updated"] or res["removed"]):
-        store.set("students", studs)
+        gone_ids = {x.split(" · ")[0] for x in res["removed"]}
+
+        def merge(cur):  # apply only this file's changes onto the latest list; keep fee payments made meanwhile
+            out = []
+            for x in cur:
+                if x["id"] in gone_ids:
+                    continue
+                n = touched.pop(x["id"], None)
+                if n is not None:
+                    n = dict(n, fee_paid=x.get("fee_paid", n.get("fee_paid", 0)))
+                    if x.get("payments"):
+                        n["payments"] = x["payments"]
+                out.append(n or x)
+            return out + list(touched.values())
+        store.update("students", merge, [])
         store.push("upload_log", {"at": int(time.time()), "by": by, "kind": kind, "class": cls,
                                   "added": len(res["added"]), "updated": len(res["updated"]),
                                   "removed": len(res["removed"])}, cap=500)
@@ -216,6 +250,10 @@ def template(kind: str, cls: int | None = None) -> bytes:
         for t in school.team():
             if t["role"] == "teacher":
                 ws.append([t["name"], t["phone"], t.get("class") or "", t.get("subject", "")])
+    for row in ws.iter_rows(min_row=2):  # a name like =HYPERLINK(...) must stay text, never a formula
+        for c in row:
+            if isinstance(c.value, str) and c.value[:1] in ("=", "+", "-", "@", "\t", "\r"):
+                c.value = "'" + c.value
     for i, c in enumerate(cols):
         ws.column_dimensions[chr(65 + i)].width = max(14, len(c) + 4)
     out = io.BytesIO()

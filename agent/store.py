@@ -56,6 +56,12 @@ def backend() -> str:
     return "file"
 
 
+def _require_key():
+    """Fail closed: on Vercel, children's data is never written unencrypted (review M5)."""
+    if on_vercel() and not os.getenv("DATA_KEY", "").strip():
+        raise StorageError("DATA_KEY is not set: refusing to store school data unencrypted.")
+
+
 def durable() -> bool:
     return backend() == "postgres" or not on_vercel()
 
@@ -135,9 +141,10 @@ def _pg_conn():
         _pg = pg8000.native.Connection(
             user=urllib.parse.unquote(u.username or ""), password=urllib.parse.unquote(u.password or ""),
             host=u.hostname, port=u.port or 5432, database=(u.path or "/postgres")[1:],
-            ssl_context=_ssl_context(u), timeout=15, application_name="spv-portal")
+            ssl_context=_ssl_context(u), timeout=8, application_name="spv-portal")
         _pg.run("""CREATE TABLE IF NOT EXISTS spv_kv (
                      k TEXT PRIMARY KEY, v JSONB NOT NULL, updated_at TIMESTAMPTZ NOT NULL DEFAULT now())""")
+        _pg.run("ALTER TABLE spv_kv ADD COLUMN IF NOT EXISTS exp TIMESTAMPTZ")
         _pg.run("""CREATE TABLE IF NOT EXISTS spv_ctr (
                      k TEXT PRIMARY KEY, n BIGINT NOT NULL, exp TIMESTAMPTZ NOT NULL)""")
     return _pg
@@ -168,7 +175,7 @@ def _pg_run(sql, **params):
 def _pg_run_inner(sql, **params):
     global _pg
     with _pg_lock:
-        for attempt in (1, 2, 3):  # reconnect if Neon closed an idle connection or a pooled query broke
+        for attempt in (1, 2):  # reconnect once if Neon closed an idle connection (fail fast if it is down)
             try:
                 return _pg_conn().run(sql, **params)
             except StorageError:
@@ -180,7 +187,7 @@ def _pg_run_inner(sql, **params):
                 except Exception:
                     pass
                 _pg = None
-                if attempt == 3:
+                if attempt == 2:
                     raise
 
 
@@ -218,12 +225,13 @@ def _raw_get(k):
         return _fload().get(k)
 
 
-def _raw_set_many(items: dict):
+def _raw_set_many(items: dict, ttl: int | None = None):
     if backend() == "postgres":
-        _pg_run("""INSERT INTO spv_kv (k, v, updated_at)
-                   SELECT k, CAST(v AS JSONB), now() FROM unnest(CAST(:ks AS TEXT[]), CAST(:vs AS TEXT[])) AS t(k, v)
-                   ON CONFLICT (k) DO UPDATE SET v = EXCLUDED.v, updated_at = now()""",
-                ks=list(items), vs=[json.dumps(v, ensure_ascii=False) for v in items.values()])
+        _pg_run("""INSERT INTO spv_kv (k, v, updated_at, exp)
+                   SELECT k, CAST(v AS JSONB), now(), CASE WHEN :t > 0 THEN now() + make_interval(secs => :t) END
+                   FROM unnest(CAST(:ks AS TEXT[]), CAST(:vs AS TEXT[])) AS t(k, v)
+                   ON CONFLICT (k) DO UPDATE SET v = EXCLUDED.v, updated_at = now(), exp = EXCLUDED.exp""",
+                ks=list(items), vs=[json.dumps(v, ensure_ascii=False) for v in items.values()], t=int(ttl or 0))
     else:
         with _lock:
             d = _fload()
@@ -318,7 +326,7 @@ def set(key: str, value, ttl: int | None = None):  # noqa: A001 - mirrors Redis 
     ensure_ready()
     k = PREFIX + key
     val = {"__exp": time.time() + ttl, "v": value} if ttl else value
-    _raw_set_many({k: _seal(k, val)})
+    _raw_set_many({k: _seal(k, val)}, ttl)
     _cache_put(key, value)
 
 
@@ -372,8 +380,8 @@ def update(key: str, fn, default=None):
                 conn.run("SELECT pg_advisory_xact_lock(hashtext(:k))", k=k)  # works even if the row is new
                 rows = conn.run("SELECT v FROM spv_kv WHERE k = :k", k=k)
                 new = compute(rows[0][0] if rows else None)
-                conn.run("""INSERT INTO spv_kv (k, v, updated_at) VALUES (:k, CAST(:v AS JSONB), now())
-                            ON CONFLICT (k) DO UPDATE SET v = EXCLUDED.v, updated_at = now()""",
+                conn.run("""INSERT INTO spv_kv (k, v, updated_at, exp) VALUES (:k, CAST(:v AS JSONB), now(), NULL)
+                            ON CONFLICT (k) DO UPDATE SET v = EXCLUDED.v, updated_at = now(), exp = NULL""",
                          k=k, v=json.dumps(_seal(k, new), ensure_ascii=False))
                 conn.run("COMMIT")
             except BaseException:
@@ -439,9 +447,19 @@ def ensure_ready():
     if _checked:
         return
     backend()  # raises on Vercel without DATABASE_URL
+    _require_key()
     _checked = True
     if backend() == "postgres":
         encrypt_existing()
+
+
+def purge_expired() -> int:
+    """Delete expired rows (OTPs, rate counters, cached street names). Run daily by the cron job."""
+    if backend() != "postgres":
+        return 0
+    a = _pg_run("DELETE FROM spv_kv WHERE exp IS NOT NULL AND exp < now() RETURNING 1")
+    b = _pg_run("DELETE FROM spv_ctr WHERE exp < now() RETURNING 1")
+    return len(a or []) + len(b or [])
 
 
 def health() -> dict:

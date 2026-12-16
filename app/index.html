@@ -412,7 +412,11 @@ async function passkeyStep(kind,msg){
 function logout(){CACHE.clear();clearInterval(S.timer);if(TRIP.on)tripLocalStop();ls.del('spv-token');ls.del('spv-role');S={token:null,role:null,chat:[]};
   $('main').classList.add('hidden');$('login').classList.remove('hidden');
   ['stepOtp','stepRole','stepWa','stepPk'].forEach(i=>$(i).classList.add('hidden'));$('stepPhone').classList.remove('hidden')}
-$('logout').onclick=logout;
+$('logout').onclick=e=>{let m=$('outMenu');if(m){m.remove();return}
+  m=document.createElement('div');m.id='outMenu';m.className='card';m.style.cssText='position:fixed;right:10px;top:56px;z-index:60;display:grid;gap:6px;padding:10px;max-width:260px';
+  m.innerHTML='<button class="btn btn-navy btn-sm" id="outOne">Log out on this phone</button><button class="btn btn-line btn-sm" id="outAll">Log out on all my devices</button><span class="muted" style="font-size:12px">Use "all devices" if a phone was lost or shared.</span>';
+  document.body.appendChild(m);$('outOne').onclick=()=>{m.remove();logout()};
+  $('outAll').onclick=async()=>{try{await post('/api/portal/signout-all',{})}catch(_){}m.remove();logout();toast('Logged out on all devices')}};
 
 async function enter(role){
   if(VAN&&!VAN_ROLES.includes(role))role='driver';
@@ -541,7 +545,7 @@ function alertsCard(){if(!pushOK()||ls.get('spv-alerts')==='on'&&Notification.pe
     <p class="muted" style="margin:4px 0 10px">Homework, absent alerts and school news arrive automatically as phone notifications. Free, no SMS.</p>
     <button class="btn btn-gold btn-sm" onclick="enableAlerts(this)">Turn on alerts</button></div>`}
 // ---- install on any phone / computer, update notices and forced updates
-const APP_VERSION='2026.12.16.6';
+const APP_VERSION='2026.12.17.1';
 const standalone=()=>matchMedia('(display-mode: standalone)').matches||navigator.standalone===true;
 const UA=navigator.userAgent,isIOS=/iPad|iPhone|iPod/.test(UA)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1),
   inApp=/FBAN|FBAV|Instagram|WhatsApp|Line\/|wv\)|; wv/.test(UA),isSafari=/Safari/.test(UA)&&!/CriOS|FxiOS|EdgiOS/.test(UA);
@@ -1021,6 +1025,8 @@ async team(v){
       <div class="kv"><span>WhatsApp</span><span>${st.whatsapp==='api'?'<span class="chip good">Automatic</span>':'<span class="chip warn">One-tap (manual)</span>'}</span></div>
       <div class="kv"><span>Van GPS key</span><span>${st.van_key?'<span class="chip good">Set</span>':'<span class="chip bad">Missing</span>'}</span></div>
       <div class="kv"><span>Data loaded</span><span>${d.meta?`${d.meta.students} students · ${new Date(d.meta.loaded_at*1000).toLocaleDateString('en-IN')}`:'—'}</span></div></div>
+    ${canImport?`<div class="card"><b>Lost phone or staff left?</b><p class="muted" style="margin:4px 0 8px">Sign a mobile number out of every phone and computer at once. It must log in again with an OTP.</p>
+      <div class="f"><input id="soPh" placeholder="Mobile number" inputmode="numeric"><button class="btn btn-line" id="soGo">Sign out everywhere</button></div></div>`:''}
     ${canImport?`<div class="card" id="devCard"><b>Admin office devices</b><p class="muted" style="margin:4px 0 8px">The admin can work only on office devices approved here. When the admin logs in on a new device it appears below as "pending".</p><div id="devList" class="muted">Loading…</div></div>`:''}
     ${canImport?`<div class="card"><b>Import students from Excel</b><p class="muted" style="margin:4px 0 10px">Same format as the test workbook (sheets: Students, Marks, Staff, Routes). This replaces the student list, marks and class teachers.</p>
       <input type="file" id="xl" accept=".xlsx"><button class="btn btn-navy btn-sm" id="imp" style="margin-left:6px">Import</button><div id="impRes"></div></div>`:''}
@@ -1032,6 +1038,8 @@ async team(v){
     <h3 class="h">Who can log in</h3><div class="card scroll"><table><tr><th>Name</th><th>Role</th><th>Mobile</th><th></th></tr>
       ${d.items.map(t=>`<tr><td>${esc(t.name)}</td><td>${esc(ROLE[t.role]?.n||t.role)}${t.class?' · '+t.class:''}</td><td>${esc(t.phone)}</td><td>${t.fixed?'<span class="muted">Vercel</span>':canAssign?`<button class="btn btn-line btn-sm" data-del="${esc(t.phone)}|${esc(t.role)}">Remove</button>`:''}</td></tr>`).join('')}
       <tr><td colspan="4" class="muted">Parents log in with the parent mobile on their child's record.</td></tr></table></div>`;
+  if(canImport)$('soGo').onclick=async()=>{const ph=$('soPh').value.trim();if(!ph||!confirm('Sign '+ph+' out of every device?'))return;
+    try{await post('/api/portal/signout-all',{phone:ph});toast('Signed out everywhere');$('soPh').value=''}catch(e){toast(e.message)}};
   if(canAssign){$('tRole').onchange=e=>$('tCls').classList.toggle('hidden',e.target.value!=='teacher');
   $('tAdd').onclick=async()=>{try{await post('/api/portal/team',{phone:$('tPh').value,name:$('tNm').value,role:$('tRole').value,cls:$('tRole').value==='teacher'?Number($('tCls').value):null});toast('Role assigned');show('team')}catch(e){toast(e.message)}};}
   v.querySelector('table').onclick=async e=>{const b=e.target.closest('[data-del]');if(!b||!confirm('Remove this login?'))return;const [p,r]=b.dataset.del.split('|');
@@ -1173,8 +1181,8 @@ async function studentDetail(id){
   $('bk').onclick=()=>show(S.tab);
 }
 function ago(s){return s<60?'just now':s<3600?Math.floor(s/60)+' min ago':Math.floor(s/3600)+' h ago'}
-function loadLeaflet(){if(window.L)return Promise.resolve();return new Promise(ok=>{const l=document.createElement('link');l.rel='stylesheet';l.href='https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css';document.head.appendChild(l);
-  const s=document.createElement('script');s.src='https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js';s.onload=ok;s.onerror=ok;document.head.appendChild(s);setTimeout(ok,6000)})}
+function loadLeaflet(){if(window.L)return Promise.resolve();return new Promise(ok=>{const l=document.createElement('link');l.rel='stylesheet';l.href='/app/vendor/leaflet/leaflet.css';document.head.appendChild(l);
+  const s=document.createElement('script');s.src='/app/vendor/leaflet/leaflet.js';s.onload=ok;s.onerror=ok;document.head.appendChild(s);setTimeout(ok,6000)})}
 
 if('serviceWorker' in navigator){navigator.serviceWorker.register('sw.js',{scope:VAN?'/van/':'/app/'}).then(reg=>{
     reg.addEventListener('updatefound',()=>{const nw=reg.installing;nw&&nw.addEventListener('statechange',()=>{if(nw.state==='installed'&&navigator.serviceWorker.controller)checkUpdate()})})}).catch(()=>{});

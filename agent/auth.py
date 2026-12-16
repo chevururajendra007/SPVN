@@ -29,7 +29,9 @@ import time
 import notify
 import store
 
-TOKEN_DAYS = 365  # stay logged in for a year on that phone (fewer logins = no OTP cost)
+TOKEN_DAYS = 365  # parents/teachers/drivers stay logged in for a year on that phone (fewer logins = no OTP cost)
+STAFF_TOKEN_DAYS = 30  # management logins (fees, data, roles) expire sooner
+MANAGEMENT = ("admin", "principal", "correspondent", "superadmin")
 # Per-request facts set by the API middleware (portal_api.install): device id, device label, client IP.
 REQUEST: contextvars.ContextVar = contextvars.ContextVar("spv_request", default={})
 IST_OFFSET = 5.5 * 3600
@@ -118,6 +120,9 @@ def send_otp(phone) -> dict:
         raise AuthError("Enter a valid 10-digit mobile number", 400)
     if not roles_for(phone):
         raise AuthError("This number is not registered with the school. Please contact the school office.", 404)
+    ip = (REQUEST.get() or {}).get("ip", "")
+    if ip and store.incr(f"otpsendip:{ip}", 3600) > _lim("OTP_SENDS_PER_IP_HOUR", 30):
+        raise AuthError("Too many OTP requests from this network. Please try again after an hour.", 429)
     old = store.get(f"otp:{phone}")
     if old and time.time() - old["sent"] < 30:
         raise AuthError("Please wait 30 seconds before asking for a new OTP", 429)
@@ -161,7 +166,7 @@ def verify_otp(phone, code) -> dict:
     if not roles:
         raise AuthError("This number is no longer registered.", 403)
     audit(phone, "login", {"roles": [r["role"] for r in roles]})
-    return {"token": make_token(phone), "phone": phone, "roles": roles}
+    return {"token": make_token(phone, roles), "phone": phone, "roles": roles}
 
 
 # ---------------------------------------------------------------- tokens (HMAC-signed, no extra library)
@@ -169,8 +174,11 @@ def _b64(b: bytes) -> str:
     return base64.urlsafe_b64encode(b).decode().rstrip("=")
 
 
-def make_token(phone: str) -> str:
-    body = _b64(json.dumps({"p": phone, "exp": int(time.time()) + TOKEN_DAYS * 86400}).encode())
+def make_token(phone: str, roles: list | None = None) -> str:
+    staff = any(r["role"] in MANAGEMENT for r in (roles if roles is not None else roles_for(phone)))
+    days = STAFF_TOKEN_DAYS if staff else TOKEN_DAYS
+    now = int(time.time())
+    body = _b64(json.dumps({"p": phone, "iat": time.time_ns() // 1_000_000, "exp": now + days * 86400}).encode())
     sig = _b64(hmac.new(_secret(), body.encode(), hashlib.sha256).digest())
     return f"{body}.{sig}"
 
@@ -184,11 +192,24 @@ def read_token(token: str) -> str:
         data = json.loads(base64.urlsafe_b64decode(body + "=" * (-len(body) % 4)))
         if data["exp"] < time.time():
             raise AuthError("Session expired. Please log in again.")
+        cut = (store.get("token_cutoff") or {}).get(data["p"])
+        if cut and int(data.get("iat", 0)) < cut:
+            raise AuthError("You were signed out. Please log in again.")
         return data["p"]
     except AuthError:
         raise
     except Exception:
         raise AuthError("Please log in")
+
+
+def sign_out_everywhere(phone: str, by: str) -> None:
+    """Every login of this number made before now stops working (lost phone, staff left)."""
+    phone = norm_phone(phone)
+    if not valid_mobile(phone):
+        raise AuthError("Enter a valid 10-digit mobile number", 400)
+    now = time.time_ns() // 1_000_000 + 1  # milliseconds: every login made up to now stops working
+    store.update("token_cutoff", lambda d: dict(d, **{phone: now}), {})
+    audit(by, "sign_out_everywhere", {"phone": phone[-4:]})
 
 
 def session(token: str, role: str | None, passkey: bool = True) -> dict:

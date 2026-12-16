@@ -6,3 +6,9 @@ agent/evals.py
 agent/main.py
 agent/.env
 agent/*.db
+# never upload these to the website (they are only for development)
+tests
+docs
+scripts
+.pytest_cache
+README.md

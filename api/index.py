@@ -16,7 +16,7 @@ from agent import PROVIDER, chat  # noqa: E402
 from portal_api import install as install_portal, router as portal_router  # noqa: E402
 from van import router as van_router  # noqa: E402
 
-app = FastAPI(title="SPV School")
+app = FastAPI(title="SPV School", docs_url=None, redoc_url=None, openapi_url=None)  # no public API map
 install_portal(app)  # device + IP facts for the admin office-only check
 app.include_router(portal_router)
 app.include_router(van_router)
@@ -24,7 +24,7 @@ app.include_router(van_router)
 
 class ChatIn(BaseModel):
     message: str = Field(min_length=1, max_length=1000)
-    history: list[dict] = []
+    history: list[dict] = Field(default_factory=list, max_length=20)
 
 
 @app.post("/api/chat")

@@ -70,7 +70,15 @@ def send(phone: str, text: str, kind: str, meta: dict | None = None) -> dict:
     else:
         item["status"] = "queued"  # one-tap send from the app
     try:
-        store.push("outbox", item, cap=800)
+        def add(cur, cap=800):  # when full, drop the oldest SENT/skipped messages; never unsent (queued) ones
+            out = [item] + cur
+            if len(out) > cap:
+                drop = {x["id"] for x in reversed(out) if x.get("status") != "queued"}
+                extra = len(out) - cap
+                gone = set(list(x["id"] for x in reversed(out) if x["id"] in drop)[:extra])
+                out = [x for x in out if x["id"] not in gone][:max(cap, sum(x.get("status") == "queued" for x in out))]
+            return out
+        store.update("outbox", add, [])
     except Exception:
         pass
     try:  # free phone notification in the SPV Portal app, if the parent turned alerts on
@@ -131,10 +139,13 @@ def send_otp(phone: str, code: str) -> str:
 
 
 def mark_sent(msg_id: str, by: str) -> bool:
-    items = store.get("outbox", []) or []
-    for m in items:
-        if m["id"] == msg_id:
-            m["status"], m["sent_by"], m["sent_at"] = "sent-manual", by, int(time.time())
-            store.set("outbox", items)
-            return True
-    return False
+    hit = {}
+
+    def change(items):
+        for m in items:
+            if m["id"] == msg_id:
+                m["status"], m["sent_by"], m["sent_at"] = "sent-manual", by, int(time.time())
+                hit["ok"] = True
+        return items
+    store.update("outbox", change, [])
+    return bool(hit)

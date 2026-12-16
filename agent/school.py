@@ -697,9 +697,9 @@ def _clean_student(f: dict, base: dict, can_fees: bool) -> dict:
             out[k] = str(f[k]).strip() if k != "class" else f[k]
     try:
         out["class"] = int(out["class"])
-        assert 1 <= out["class"] <= 12
+        assert 1 <= out["class"] <= 10
     except Exception:
-        raise ValueError("Class must be a number from 1 to 12")
+        raise ValueError("Class must be a number from 1 to 10")
     if not out.get("name"):
         raise ValueError("Student name is needed")
     out["phone"] = norm_phone(out.get("phone"))
@@ -774,6 +774,8 @@ def delete_student(sid, by: str):
 # ---------------------------------------------------------------- Excel import (same format as the test workbook)
 def import_excel(content: bytes, by: str) -> dict:
     import openpyxl
+    from uploads import safe_xlsx
+    safe_xlsx(content)
     wb = openpyxl.load_workbook(io.BytesIO(content), data_only=True)
     if "Students" not in wb.sheetnames:
         raise ValueError("The workbook needs a 'Students' sheet (download the template from the test file)")
@@ -807,7 +809,7 @@ def import_excel(content: bytes, by: str) -> dict:
         sid, name = str(r.get("admission no") or "").strip(), str(r.get("student name") or "").strip()
         try:
             cls = int(r.get("class"))
-            assert sid and name and 1 <= cls <= 12
+            assert sid and name and 1 <= cls <= 10
         except Exception:
             errors.append(f"Row {i}: needs Admission No, Student Name and Class")
             continue

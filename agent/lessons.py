@@ -54,7 +54,7 @@ def _call_ai(content: list, oidc_header: str | None) -> str:
     req = urllib.request.Request(GATEWAY, data=json.dumps(body).encode(), method="POST",
                                  headers={"Authorization": f"Bearer {_token(oidc_header)}",
                                           "Content-Type": "application/json"})
-    with urllib.request.urlopen(req, timeout=50) as r:
+    with urllib.request.urlopen(req, timeout=20) as r:  # server stops at 30 s; leave time for the fallback
         out = json.loads(r.read())
     return out["choices"][0]["message"]["content"].strip()
 
