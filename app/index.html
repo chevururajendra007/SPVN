@@ -193,6 +193,16 @@ details summary{cursor:pointer}
 .stoprow{display:grid;grid-template-columns:1fr auto;gap:6px;align-items:center;padding:8px 0;border-bottom:1px dashed var(--line)}
 .stoprow input{padding:8px 10px;border:1.5px solid var(--line);border-radius:10px;width:100%}
 .stoprow.active input{border-color:var(--turmeric)}
+.tripbox{background:var(--kolam) 0 0/56px 56px,linear-gradient(160deg,var(--ink-800),var(--ink-900));color:#fff;border-radius:20px;padding:20px;text-align:center}
+.tripbox h3{font-family:var(--head);font-size:1.3rem;margin-bottom:4px}.tripbox .sub{color:#C8CFF0;font-size:.9rem}
+.tripbtn{display:block;width:100%;margin:18px 0 6px;padding:22px 10px;border-radius:18px;font-family:var(--head);font-size:1.6rem;font-weight:700;line-height:1.1}
+.tripbtn.go{background:var(--turmeric);color:#2B1D00}.tripbtn.end{background:var(--kumkum);color:#fff}
+.tripbtn small{display:block;font-family:var(--body);font-size:.9rem;font-weight:600;opacity:.85;margin-top:4px}
+.tripstats{display:grid;grid-template-columns:repeat(2,1fr);gap:8px;margin-top:14px}
+.tripstats div{background:rgba(255,255,255,.08);border-radius:12px;padding:10px;text-align:left}
+.tripstats small{display:block;color:#C8CFF0;font-size:.75rem}.tripstats b{font-size:1.1rem}
+.pulse{display:inline-block;width:12px;height:12px;border-radius:50%;background:#22C55E;margin-right:6px;animation:pl 1.6s infinite}
+@keyframes pl{0%{box-shadow:0 0 0 0 rgba(34,197,94,.6)}70%{box-shadow:0 0 0 12px rgba(34,197,94,0)}100%{box-shadow:0 0 0 0 rgba(34,197,94,0)}}
 .toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:var(--ink-900);color:#fff;padding:10px 16px;border-radius:12px;font-size:.9rem;z-index:99;max-width:90vw}
 @media(min-width:700px){#view{padding:22px 26px 36px}}
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
@@ -266,13 +276,14 @@ const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&
 const rs=n=>'₹'+Number(n||0).toLocaleString('en-IN');
 const ls={get(k){try{return localStorage.getItem(k)}catch{return null}},set(k,v){try{localStorage.setItem(k,v)}catch{}},del(k){try{localStorage.removeItem(k)}catch{}}};
 const ROLE={superadmin:{i:'🔑',n:'Super admin',te:'సూపర్ అడ్మిన్'},parent:{i:'👨‍👩‍👧',n:'Parent',te:'తల్లిదండ్రులు'},teacher:{i:'🧑‍🏫',n:'Class teacher',te:'ఉపాధ్యాయులు'},
-  principal:{i:'🏫',n:'Principal',te:'ప్రధానోపాధ్యాయులు'},correspondent:{i:'🏛️',n:'Correspondent',te:'కరస్పాండెంట్'},admin:{i:'🛠️',n:'Admin',te:'అడ్మిన్'}};
+  principal:{i:'🏫',n:'Principal',te:'ప్రధానోపాధ్యాయులు'},correspondent:{i:'🏛️',n:'Correspondent',te:'కరస్పాండెంట్'},admin:{i:'🛠️',n:'Admin',te:'అడ్మిన్'},driver:{i:'🚐',n:'Van driver',te:'వ్యాన్ డ్రైవర్'}};
 const TABS={
+  driver:[['trip','🚐 Trip · ట్రిప్']],
   parent:[['home','🏠 My children'],['van','🚐 Van'],['ask','💬 Ask SPV']],
   teacher:[['attendance','✅ Attendance'],['homework','📚 Homework'],['lessons','📷 Lesson scan'],['practicals','🧪 Practicals'],['students','🔎 My class'],['circulars','📄 Circulars'],['messages','💬 WhatsApp'],['routes','🚐 Bus routes'],['ask','🤖 Ask SPV']],
-  superadmin:[['dash','📊 Dashboard'],['fees','💰 Fees'],['db','🗂️ Students'],['team','🔑 Roles & data'],['search','🔎 Search'],['routes','🚐 Bus routes'],['practicals','🧪 Practicals'],['lessons','📷 Lesson scan'],['circulars','📄 Circulars'],['updates','📢 Parent updates'],['attendance','✅ Attendance'],['messages','💬 WhatsApp'],['ask','🤖 Ask SPV']],
-  principal:[['dash','📊 Dashboard'],['fees','💰 Fees'],['db','🗂️ Students'],['search','🔎 Search'],['routes','🚐 Bus routes'],['practicals','🧪 Practicals'],['lessons','📷 Lesson scan'],['circulars','📄 Circulars'],['updates','📢 Parent updates'],['attendance','✅ Attendance'],['team','👥 Team'],['ask','🤖 Ask SPV']],
-  correspondent:[['dash','📊 Dashboard'],['fees','💰 Fees'],['db','🗂️ Students'],['search','🔎 Search'],['routes','🚐 Bus routes'],['practicals','🧪 Practicals'],['lessons','📷 Lesson scan'],['circulars','📄 Circulars'],['updates','📢 Parent updates'],['attendance','✅ Attendance'],['team','👥 Team'],['ask','🤖 Ask SPV']],
+  superadmin:[['dash','📊 Dashboard'],['trip','🚐 Trip mode'],['fees','💰 Fees'],['db','🗂️ Students'],['team','🔑 Roles & data'],['search','🔎 Search'],['routes','🚐 Bus routes'],['practicals','🧪 Practicals'],['lessons','📷 Lesson scan'],['circulars','📄 Circulars'],['updates','📢 Parent updates'],['attendance','✅ Attendance'],['messages','💬 WhatsApp'],['ask','🤖 Ask SPV']],
+  principal:[['dash','📊 Dashboard'],['trip','🚐 Trip mode'],['fees','💰 Fees'],['db','🗂️ Students'],['search','🔎 Search'],['routes','🚐 Bus routes'],['practicals','🧪 Practicals'],['lessons','📷 Lesson scan'],['circulars','📄 Circulars'],['updates','📢 Parent updates'],['attendance','✅ Attendance'],['team','👥 Team'],['ask','🤖 Ask SPV']],
+  correspondent:[['dash','📊 Dashboard'],['trip','🚐 Trip mode'],['fees','💰 Fees'],['db','🗂️ Students'],['search','🔎 Search'],['routes','🚐 Bus routes'],['practicals','🧪 Practicals'],['lessons','📷 Lesson scan'],['circulars','📄 Circulars'],['updates','📢 Parent updates'],['attendance','✅ Attendance'],['team','👥 Team'],['ask','🤖 Ask SPV']],
   admin:[['fees','💰 Fee entry'],['db','🗂️ Students'],['updates','📢 Parent updates'],['dash','📊 Dashboard'],['search','🔎 Search'],['messages','💬 WhatsApp'],['routes','🚐 Bus routes'],['circulars','📄 Circulars'],['team','👥 Team'],['ask','🤖 Ask SPV']]
 };
 let S={token:ls.get('spv-token'),role:ls.get('spv-role'),phone:null,me:null,tab:null,chat:[],timer:null};
@@ -363,7 +374,7 @@ async function passkeyStep(kind,msg){
     }catch(e){$('err5').textContent=e.name==='NotAllowedError'?'Cancelled or not recognised. Please try again.':e.message}$('pkBtn').disabled=false};
   $('pkOut').onclick=()=>{$('stepPk').classList.add('hidden');if(S.roles&&S.roles.length>1){$('stepRole').classList.remove('hidden');ls.del('spv-role')}else logout()};
 }
-function logout(){clearInterval(S.timer);ls.del('spv-token');ls.del('spv-role');S={token:null,role:null,chat:[]};
+function logout(){clearInterval(S.timer);if(TRIP.on)tripLocalStop();ls.del('spv-token');ls.del('spv-role');S={token:null,role:null,chat:[]};
   $('main').classList.add('hidden');$('login').classList.remove('hidden');
   ['stepOtp','stepRole','stepWa','stepPk'].forEach(i=>$(i).classList.add('hidden'));$('stepPhone').classList.remove('hidden')}
 $('logout').onclick=logout;
@@ -382,6 +393,7 @@ async function enter(role){
   S.me.roles.forEach(x=>{const o=document.createElement('option');o.value=x.role;o.textContent=ROLE[x.role].n;o.selected=x.role===S.role;sel.appendChild(o)});
   sel.onchange=()=>{S.chat=[];enter(sel.value)};
   $('tabs').innerHTML='';TABS[S.role].forEach(([k,l])=>{const b=document.createElement('button');b.textContent=l;b.dataset.t=k;b.onclick=()=>show(k);$('tabs').appendChild(b)});
+  if(['driver','superadmin','principal','correspondent'].includes(S.role)&&ls.get('spv-trip')){tripResume();if(TABS[S.role].some(x=>x[0]==='trip'))return show('trip')}
   show(TABS[S.role][0][0]);
 }
 function show(t){S.tab=t;clearInterval(S.timer);map=null;
@@ -430,6 +442,43 @@ async function allStudents(force){if(!force&&ALL&&Date.now()-ALL.at<120000)retur
 function matchStudents(items,q){q=(q||'').trim().toLowerCase();if(!q)return items;const cls=q.replace(/^class\s*/,'');
   return items.filter(x=>/^\d{1,2}$/.test(cls)?String(x.class)===cls:(x.name.toLowerCase().includes(q)||x.id.toLowerCase().includes(q)||(x.phone||'').includes(q)||(x.parent||'').toLowerCase().includes(q)||(x.area||'').toLowerCase().includes(q)))}
 function searchBox(id,ph){return `<div class="search"><input id="${id}" type="search" placeholder="${esc(ph)}" autocomplete="off" enterkeyhint="search"><button type="button" aria-label="Search" data-sbtn="${id}">🔍</button></div>`}
+// ---- driver trip mode: this page itself sends the van's GPS (no Traccar needed)
+const TRIP={on:false,rid:null,name:'',watch:null,lock:null,fix:null,sentAt:0,okAt:0,err:'',batt:null,timer:null};
+async function tripLock(){try{if('wakeLock'in navigator&&!TRIP.lock&&document.visibilityState==='visible'){TRIP.lock=await navigator.wakeLock.request('screen');TRIP.lock.addEventListener('release',()=>{TRIP.lock=null;tripPaint()})}}catch(e){TRIP.lock=null}tripPaint()}
+document.addEventListener('visibilitychange',()=>{if(TRIP.on&&document.visibilityState==='visible'){tripLock();tripSend(true)}});
+async function tripSend(force){const f=TRIP.fix;if(!TRIP.on||!f)return;const now=Date.now();
+  if(!force&&now-TRIP.sentAt<5000)return;TRIP.sentAt=now;
+  try{const r=await api('/api/portal/trip/loc',{method:'POST',body:JSON.stringify({route:TRIP.rid,lat:f.lat,lon:f.lon,acc:f.acc,speed:f.speed,heading:f.heading,battery:TRIP.batt})});
+    if(r.trip===false){tripLocalStop('The trip was ended from the office.');return}TRIP.okAt=Date.now();TRIP.err=''}
+  catch(e){TRIP.err=navigator.onLine?e.message:'No internet: will send again when signal returns'}tripPaint()}
+function tripWatch(){if(!navigator.geolocation){TRIP.err='This phone has no GPS';return tripPaint()}
+  if(TRIP.watch!==null)return;
+  TRIP.watch=navigator.geolocation.watchPosition(p=>{const c=p.coords;
+      TRIP.fix={lat:+c.latitude.toFixed(6),lon:+c.longitude.toFixed(6),acc:Math.round(c.accuracy),speed:c.speed,heading:c.heading,at:Date.now()};if(/GPS|permission/.test(TRIP.err))TRIP.err='';tripSend(false);tripPaint()},
+    e=>{TRIP.err=e.code===1?'Location permission is blocked. Allow location for this site in Chrome settings.':'Waiting for GPS signal…';tripPaint()},
+    {enableHighAccuracy:true,maximumAge:5000,timeout:30000});
+  try{navigator.getBattery&&navigator.getBattery().then(b=>{const u=()=>{TRIP.batt=Math.round(b.level*100);TRIP.charging=b.charging};u();b.onlevelchange=u;b.onchargingchange=()=>{u();tripPaint()}})}catch{}
+  clearInterval(TRIP.timer);TRIP.timer=setInterval(()=>{if(TRIP.fix&&Date.now()-TRIP.fix.at<60000)tripSend(true);tripPaint()},10000)}
+async function tripStart(rid,name){await post('/api/portal/trip/start',{route:rid});Object.assign(TRIP,{on:true,rid,name,err:''});
+  ls.set('spv-trip',JSON.stringify({rid,name}));tripWatch();tripLock();tripPaint()}
+function tripLocalStop(msg){if(TRIP.watch!==null)navigator.geolocation.clearWatch(TRIP.watch);clearInterval(TRIP.timer);
+  try{TRIP.lock&&TRIP.lock.release()}catch{}Object.assign(TRIP,{on:false,watch:null,lock:null,fix:null,timer:null});ls.del('spv-trip');if(msg)toast(msg);tripPaint()}
+async function tripStop(){try{await post('/api/portal/trip/stop',{route:TRIP.rid})}catch(e){}tripLocalStop('Trip ended · ట్రిప్ ముగిసింది')}
+function tripResume(){const t=JSON.parse(ls.get('spv-trip')||'null');if(!t||TRIP.on)return;Object.assign(TRIP,{on:true,rid:t.rid,name:t.name});tripWatch();tripLock()}
+function tripPaint(){const box=$('tripbox');if(!box)return;const f=TRIP.fix,ago_=ms=>ms==null?'—':ms<5000?'just now':Math.round(ms/1000)+' s ago';
+  if(!TRIP.on){box.innerHTML=`<h3>${esc(TRIP.pick?TRIP.pick.name:'')}</h3><p class="sub">Press START when the van leaves. Keep this screen open until the trip ends.<br>వ్యాన్ బయలుదేరినప్పుడు START నొక్కండి.</p>
+    <button class="tripbtn go" id="tgo">▶ START TRIP<small>ట్రిప్ ప్రారంభించండి</small></button>`;$('tgo').onclick=async()=>{$('tgo').disabled=true;try{await tripStart(TRIP.pick.id,TRIP.pick.name)}catch(e){toast(e.message);$('tgo').disabled=false}};return}
+  const late=!TRIP.okAt||Date.now()-TRIP.okAt>60000;
+  box.innerHTML=`<h3><span class="pulse"></span>Trip ON · ${esc(TRIP.name)}</h3><p class="sub">Parents can see this van live now · తల్లిదండ్రులు వ్యాన్‌ను లైవ్‌లో చూస్తున్నారు</p>
+    ${TRIP.err?`<div class="banner bad" style="margin-top:10px;text-align:left">${esc(TRIP.err)}</div>`:''}
+    ${!TRIP.lock?`<div class="banner warn" style="margin-top:10px;text-align:left">Keep this screen ON and this page open. If the screen turns off, tracking pauses.<br>స్క్రీన్ ఆన్‌లో ఉంచండి.</div>`:''}
+    ${TRIP.batt!=null&&TRIP.batt<25&&!TRIP.charging?`<div class="banner bad" style="margin-top:10px;text-align:left">🔋 Battery ${TRIP.batt}%: connect the charger.</div>`:''}
+    <div class="tripstats"><div><small>Last sent</small><b style="color:${late?'#FFB4A0':'#7CF0A6'}">${ago_(TRIP.okAt?Date.now()-TRIP.okAt:null)}</b></div>
+      <div><small>GPS accuracy</small><b>${f?'± '+f.acc+' m':'searching…'}</b></div>
+      <div><small>Speed</small><b>${f&&f.speed!=null?Math.round(f.speed*3.6)+' km/h':'—'}</b></div>
+      <div><small>Battery</small><b>${TRIP.batt!=null?TRIP.batt+'%'+(TRIP.charging?' ⚡':''):'—'}</b></div></div>
+    <button class="tripbtn end" id="tend">■ END TRIP<small>ట్రిప్ ముగించండి</small></button>`;
+  $('tend').onclick=()=>{if(confirm('End this trip? Parents will stop seeing the van.'))tripStop()}}
 function shrinkImage(file){return new Promise((ok,bad)=>{const img=new Image(),u=URL.createObjectURL(file);img.onload=()=>{const m=1600,k=Math.min(1,m/Math.max(img.width,img.height));
   const c=document.createElement('canvas');c.width=Math.round(img.width*k);c.height=Math.round(img.height*k);c.getContext('2d').drawImage(img,0,0,c.width,c.height);URL.revokeObjectURL(u);ok(c.toDataURL('image/jpeg',.8))};
   img.onerror=()=>bad(new Error('Could not read the photo'));img.src=u})}
@@ -442,6 +491,22 @@ function markSent(a){const id=a.dataset.mid;if(id)post(`/api/portal/outbox/${enc
 
 // ---------------------------------------------------------------- views
 const VIEWS={
+async trip(v){const d=await api('/api/portal/trip');
+  if(!d.routes.length){v.innerHTML='<div class="banner warn">No route is linked to your mobile number. Ask the school office to add you as driver in Bus routes.</div>';return}
+  const keep=TRIP.on?TRIP.rid:(ls.get('spv-trip-pick')||d.routes[0].id);TRIP.pick=d.routes.find(r=>r.id===keep)||d.routes[0];
+  v.innerHTML=`<h2 class="h">${S.role==='driver'?'My van trip':'Trip mode'}</h2>
+    ${d.routes.length>1&&!TRIP.on?`<div class="f" style="margin-bottom:12px"><label>Route</label><select id="tr">${d.routes.map(r=>`<option value="${esc(r.id)}" ${r.id===TRIP.pick.id?'selected':''}>${esc(r.name)}${r.trip?' · trip ON':''}</option>`).join('')}</select></div>`:''}
+    <div class="tripbox" id="tripbox"></div>
+    <div class="card" style="margin-top:14px"><b>Before you start · ప్రారంభానికి ముందు</b>
+      <div class="item"><p>1. Phone on the dashboard holder, <b>on charge</b>.</p></div>
+      <div class="item"><p>2. Location ON, mobile data ON.</p></div>
+      <div class="item"><p>3. Press START. Keep this page open; don't lock the phone.</p></div>
+      <div class="item"><p>4. At school / last stop press END.</p></div>
+      <p class="muted" style="margin-top:6px">Tip: add this page to the home screen (Chrome menu → Add to Home screen) so it opens with one tap.</p></div>`;
+  if($('tr'))$('tr').onchange=e=>{TRIP.pick=d.routes.find(r=>r.id===e.target.value);ls.set('spv-trip-pick',TRIP.pick.id);tripPaint()};
+  tripPaint();
+},
+
 // ---------- parent
 async home(v){
   const d=await api('/api/portal/parent');
@@ -550,8 +615,10 @@ async dash(v){
         ${bars(f.classes.map(c=>({l:'Class '+c.class,v:c.pct,t:`${rs(c.paid)} of ${rs(c.total)}`})))}<p class="muted" style="margin-top:8px">${esc(f.rule)}.</p></div>
     </div>
     <h3 class="h">School vans</h3>
+    ${(d.fleet||[]).filter(x=>x.trip&&x.trip.silent).map(x=>`<div class="banner bad">🚨 ${esc(x.name)}: trip is on but the driver's phone stopped sending GPS. Call ${esc(x.driver||'the driver')}${x.driver_phone?' · <a href="tel:'+esc(x.driver_phone)+'">'+esc(x.driver_phone)+'</a>':''}.</div>`).join('')}
     ${loose.length?`<div class="banner warn">${loose.length} GPS phone(s) are sending but not linked to a route. Open <b>Bus routes</b> and tap <b>Link this phone</b>.</div>`:''}
     <div class="fleet">${(d.fleet||[]).map(x=>{const p=x.position;return `<div class="van ${x.live?'live':''}"><b><span class="dot ${x.live?'live':''}"></span>${esc(x.name)}</b>
+      ${x.trip?`<div style="margin-top:4px"><span class="chip ${x.trip.silent?'bad':'good'}">${x.trip.silent?'🚨 trip on · no GPS':'🟢 trip on'}</span></div>`:''}
       ${p&&p.place?`<div style="margin-top:4px;font-weight:600">📍 ${esc(p.place)}</div>`:''}
       <div class="muted" style="margin-top:4px">${p?esc(p.state_text)+(p.battery!=null?' · 🔋'+p.battery+'%':''):'No GPS yet'}</div>
       <div class="muted">${String(x.id).startsWith('dev-')?'<span class="chip warn">not linked</span>':`${x.students} students · ${(x.stops||[]).length} stops`}</div></div>`}).join('')||'<p class="muted">No routes yet.</p>'}</div>
@@ -696,6 +763,7 @@ async routes(v){
       const etas=(mine[r.id]||[]).map(m=>{const e=p&&m.stop.lat!=null?(k=>({km:Math.round(k*10)/10,minutes:Math.max(1,Math.round(k/20*60)),near:k<.4}))(haversineKm(p,m.stop)):null;
         return `<div class="eta"><span style="font-size:1.5rem">📍</span><div><small class="muted">${esc(m.name)}</small><br>${etaText(e,m.stop,r.live)}</div></div>`}).join('');
       return `<div class="card"><div class="inline" style="justify-content:space-between"><b style="color:var(--navy);font-family:var(--head);font-size:1.1rem"><span class="dot ${p&&(p.state==='moving'||p.state==='stopped')?'live':''}"></span>${esc(r.name)}</b>${r.students!=null?`<span class="chip mute">${r.students} students</span>`:''}</div>
+        ${r.trip?(r.trip.silent?`<div class="banner bad" style="margin:8px 0 0">🚨 Trip started ${Math.round(r.trip.since_s/60)} min ago${r.trip.by?' by '+esc(r.trip.by):''} but <b>no GPS for over 2 minutes</b>. Call the driver: the trip page may be closed or the screen off.</div>`:`<div class="banner ok" style="margin:8px 0 0">🟢 Trip ON${r.trip.by?' · '+esc(r.trip.by):''} · ${Math.round(r.trip.since_s/60)} min</div>`):''}
         ${r.phone_on?`<div class="banner warn" style="margin:8px 0 0">📶 Phone is on (${ago(r.phone_on.age_s)}) but has <b>no GPS signal</b>${r.phone_on.battery!=null?` · 🔋${r.phone_on.battery}%${r.phone_on.charging?' charging':''}`:''}. Keep it near the windscreen with Location on.${r.phone_on.battery!=null&&r.phone_on.battery<20&&!r.phone_on.charging?' <b>Battery low: put it on charge.</b>':''}</div>`:''}
         ${p&&p.rough?`<div class="banner warn" style="margin:8px 0 0">Approximate location (± ${p.acc} m): this phone has no GPS signal and is using Wi-Fi / mobile towers. In Traccar Client set <b>Location accuracy: High</b>, turn on Android <b>Precise location</b>, and keep the phone near the windscreen.</div>`:''}
         ${p?`<p style="margin-top:6px;font-size:1rem"><b>📍 ${p.rough?'Around ':''}${p.place?esc(p.place):'Finding the place name…'}</b>${p.acc!=null&&!p.rough?` <small class="muted">± ${p.acc} m</small>`:''}${p.near_stop?`<br><span class="muted">${p.near_stop.m<150?'At':p.near_stop.m+' m from'} ${esc(p.near_stop.name)} stop</span>`:''}</p>`:''}

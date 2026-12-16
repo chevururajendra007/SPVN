@@ -704,3 +704,28 @@ def test_heartbeat_without_location_is_accepted_so_the_phone_queue_moves(client)
     client.post(f"/api/portal/routes/{rid}", headers=h, json={"device_id": "hb phone"})
     card = next(r for r in client.get("/api/portal/routes", headers=h).json()["routes"] if r["id"] == rid)
     assert card["phone_on"]["battery"] == 15 and card["phone_on"]["charging"] is False
+
+
+def test_driver_trip_mode(client):
+    """Driver logs in with the mobile saved on the route, starts a trip, the page sends GPS, parents see it."""
+    h, _ = login(client, PRINCIPAL, "principal")
+    rs = [r for r in client.get("/api/portal/routes", headers=h).json()["routes"] if not r["id"].startswith("dev-")]
+    rid, other = rs[0]["id"], rs[1]["id"]
+    client.post(f"/api/portal/routes/{rid}", headers=h, json={"driver": "Ravi", "driver_phone": "9876500011"})
+    d, roles = login(client, "9876500011", "driver")
+    assert roles == ["driver"]
+    me = client.get("/api/portal/me", headers=d).json()
+    assert me["active"]["role"] == "driver" and me["roles"][0]["routes"] == [rid]
+    assert client.get("/api/portal/dashboard", headers=d).status_code == 403          # driver sees nothing else
+    assert client.post("/api/portal/trip/start", headers=d, json={"route": other}).status_code == 403
+    # no trip yet: phone is told to stop
+    assert client.post("/api/portal/trip/loc", headers=d, json={"route": rid, "lat": 14.04, "lon": 79.98}).json()["trip"] is False
+    assert client.post("/api/portal/trip/start", headers=d, json={"route": rid}).json()["ok"]
+    r = client.post("/api/portal/trip/loc", headers=d,
+                    json={"route": rid, "lat": 14.0412, "lon": 79.9811, "acc": 6, "speed": 8.3, "battery": 64}).json()
+    assert r["trip"] and r["saved"] == "ok"
+    card = next(x for x in client.get("/api/portal/routes", headers=h).json()["routes"] if x["id"] == rid)
+    assert card["live"] and card["position"]["lat"] == 14.0412 and round(card["position"]["kmh"]) == 30
+    assert card["trip"] and card["trip"]["silent"] is False
+    assert client.post("/api/portal/trip/stop", headers=d, json={"route": rid}).json()["ok"]
+    assert client.post("/api/portal/trip/loc", headers=d, json={"route": rid, "lat": 14.05, "lon": 79.99}).json()["trip"] is False

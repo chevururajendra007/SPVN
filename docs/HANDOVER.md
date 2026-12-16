@@ -106,3 +106,14 @@ report cards/PDFs, push notifications, student logins, SMS OTP (WhatsApp/testing
   4. Vercel → spvn → Settings → Environment Variables → `GOOGLE_MAPS_API_KEY` (Sensitive) → Redeploy.
 - Safety limits: one lookup per ~11 m square (cached 30 days), no new lookup while a van moved < 60 m,
   and at most `GEO_DAILY_MAX` (default 300) Google lookups per day (~9,000/month).
+
+## Driver trip mode (recommended way to track the vans with phones)
+- Principal → Bus routes → "Set GPS phone & driver": enter the driver's name and **mobile**. That mobile can now log in
+  to the portal (OTP) and gets only one tab: **Trip**.
+- Driver: phone on the dashboard holder, on charge → portal → **START TRIP**. The page keeps the screen on and sends
+  the GPS every 5–10 s. **END TRIP** at school. If the page is reopened, the trip resumes by itself; a trip ends
+  automatically after 4 hours.
+- Office: Bus routes / Dashboard show "🟢 Trip ON". If a trip is on but no GPS arrives for 2 minutes, a red alert
+  shows with the driver's number to call.
+- Traccar Client still works (same server address) and is the fallback; a hardwired 4G tracker + Traccar server
+  forwarding to /api/van/loc/<VAN_KEY> is the long-term, interruption-free option.

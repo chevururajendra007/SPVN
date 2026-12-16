@@ -136,6 +136,10 @@ def vans(route_list: list[dict], only_routes: set | None = None) -> list[dict]:
         if pos:
             pos["place"] = place_name(pos["lat"], pos["lon"], r.get("device_id"))
             pos["near_stop"] = nearest_stop(pos, r.get("stops"))
+        trip = trip_get(r["id"])
+        if trip:
+            r = dict(r, trip={"since_s": int(now - trip["started"]), "by": trip.get("name"),
+                              "silent": (not p) or now - p["ts"] > 120})
         out.append(dict(r, live=_live(p, now), position=pos))
     if only_routes is None:  # unassigned test phones (management view only)
         for dev, p in latest.items():
@@ -380,6 +384,48 @@ def eta_to_stop(position: dict | None, stop: dict | None, live: bool) -> dict | 
     la1, lo1, la2, lo2 = map(radians, (position["lat"], position["lon"], stop["lat"], stop["lon"]))
     km = 2 * 6371 * asin(sqrt(sin((la2 - la1) / 2) ** 2 + cos(la1) * cos(la2) * sin((lo2 - lo1) / 2) ** 2)) * 1.3
     return {"km": round(km, 1), "minutes": max(1, round(km / 20 * 60)) if live else None, "near": km < 0.4}
+
+
+# ---------------------------------------------------------------- driver trip mode (portal page sends GPS)
+TRIP_MAX = 4 * 3600   # a trip switches itself off after 4 hours
+
+
+def trip_get(rid: str) -> dict | None:
+    t = store.get(f"van:trip:{rid}")
+    if t and time.time() - t["started"] > TRIP_MAX:
+        store.delete(f"van:trip:{rid}")
+        return None
+    return t
+
+
+def trip_start(rid: str, by: str, name: str) -> dict:
+    t = {"started": time.time(), "by": by, "name": name}
+    store.set(f"van:trip:{rid}", t, ttl=TRIP_MAX)
+    return t
+
+
+def trip_stop(rid: str):
+    store.delete(f"van:trip:{rid}")
+
+
+def driver_point(route: dict, f: dict) -> str:
+    """A position from the driver's phone in trip mode, saved exactly like a Traccar point."""
+    import school
+    dev = route.get("device_id") or school.devkey(f"trip {route['id']}")
+    if not route.get("device_id"):
+        school.save_route(route["id"], device_id=dev)
+    lat, lon = _num(f.get("lat")), _num(f.get("lon"))
+    if lat is None or lon is None or not (-90 <= lat <= 90 and -180 <= lon <= 180):
+        raise ValueError("no location")
+    spd = _num(f.get("speed"))  # browser gives m/s
+    batt = _num(f.get("battery"))
+    p = {"id": dev, "lat": round(lat, 6), "lon": round(lon, 6), "ts": time.time(),
+         "kmh": None if spd is None or spd < 0 else round(spd * 3.6, 1), "heading": _num(f.get("heading")),
+         "battery": None if batt is None else round(batt), "received": time.time(), "acc": _num(f.get("acc")),
+         "via": "trip"}
+    res = save_point(p)
+    note_attempt(dev, True, "driver trip mode - live" if res == "ok" else f"driver trip mode - {res}")
+    return res
 
 
 def status_text(items: list[dict]) -> str:

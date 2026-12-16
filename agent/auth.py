@@ -34,11 +34,11 @@ TOKEN_DAYS = 365  # stay logged in for a year on that phone (fewer logins = no O
 REQUEST: contextvars.ContextVar = contextvars.ContextVar("spv_request", default={})
 IST_OFFSET = 5.5 * 3600
 MGMT_ROLES = ("superadmin", "principal", "correspondent", "admin")
-ROLE_ORDER = ("superadmin", "principal", "correspondent", "admin", "teacher", "parent")
+ROLE_ORDER = ("superadmin", "principal", "correspondent", "admin", "teacher", "driver", "parent")
 
 
 ROLE_NAMES = {"superadmin": "Super admin", "principal": "Principal", "correspondent": "Correspondent",
-              "admin": "Admin", "teacher": "Class teacher", "parent": "Parent"}
+              "admin": "Admin", "teacher": "Class teacher", "driver": "Van driver", "parent": "Parent"}
 
 
 class AuthError(Exception):
@@ -95,6 +95,10 @@ def roles_for(phone: str) -> list[dict]:
     for t in team:
         if t["phone"] == phone and t["role"] == "teacher":
             out.append({"role": "teacher", "name": t["name"], "class": t.get("class")})
+    mine = [r for r in school.routes() if r.get("driver_phone") and norm_phone(r["driver_phone"]) == phone]
+    if mine:  # van driver: the mobile number saved on the route (Bus routes -> Set GPS phone & driver)
+        out.append({"role": "driver", "name": mine[0].get("driver") or "Van driver",
+                    "routes": [r["id"] for r in mine]})
     kids = [s for s in school.students() if s["phone"] == phone]
     if kids:
         out.append({"role": "parent", "name": kids[0].get("parent") or "Parent",

@@ -217,7 +217,7 @@ def status(oidc: str | None = None):
 
 @router.get("/api/portal/me")
 def me(request: Request, authorization: str = Header(None), x_role: str = Header(None)):
-    c = ctx(authorization, x_role, ALL)
+    c = ctx(authorization, x_role, ALL + ("driver",))
     out = {"phone": c["phone"], "active": {k: c[k] for k in ("role", "name") if k in c} | {"class": c.get("class")},
            "roles": auth.roles_for(c["phone"])}
     st = status(request.headers.get("x-vercel-oidc-token"))
@@ -702,3 +702,67 @@ def cron_fee(authorization: str = Header(None)):
     if not secret or authorization != f"Bearer {secret}":
         raise HTTPException(401, "cron only")
     return school.run_fee_reminders(by="cron")
+
+
+# ---------------------------------------------------------------- driver trip mode
+TRIP_ROLES = ("driver", "superadmin", "principal", "correspondent")
+
+
+class TripIn(BaseModel):
+    route: str = Field(min_length=1, max_length=20)
+
+
+class TripPoint(TripIn):
+    lat: float
+    lon: float
+    acc: float | None = None
+    speed: float | None = None
+    heading: float | None = None
+    battery: float | None = None
+
+
+def _trip_route(c: dict, rid: str) -> dict:
+    r = next((x for x in school.routes() if x["id"] == rid), None)
+    if not r:
+        raise HTTPException(404, "Route not found")
+    if c["role"] == "driver" and rid not in (c.get("routes") or []):
+        raise HTTPException(403, "This route belongs to another driver.")
+    return r
+
+
+@router.get("/api/portal/trip")
+def trip_home(authorization: str = Header(None), x_role: str = Header(None)):
+    c = ctx(authorization, x_role, TRIP_ROLES)
+    rs = [r for r in school.routes() if c["role"] != "driver" or r["id"] in (c.get("routes") or [])]
+    return {"routes": [{"id": r["id"], "name": r["name"], "driver": r.get("driver"),
+                        "trip": van.trip_get(r["id"])} for r in rs]}
+
+
+@router.post("/api/portal/trip/start")
+def trip_on(body: TripIn, authorization: str = Header(None), x_role: str = Header(None)):
+    c = ctx(authorization, x_role, TRIP_ROLES)
+    r = _trip_route(c, body.route)
+    auth.audit(c["phone"], "trip_start", {"route": r["id"]})
+    return {"ok": True, "trip": van.trip_start(r["id"], c["phone"], c.get("name", ""))}
+
+
+@router.post("/api/portal/trip/stop")
+def trip_off(body: TripIn, authorization: str = Header(None), x_role: str = Header(None)):
+    c = ctx(authorization, x_role, TRIP_ROLES)
+    r = _trip_route(c, body.route)
+    van.trip_stop(r["id"])
+    auth.audit(c["phone"], "trip_stop", {"route": r["id"]})
+    return {"ok": True}
+
+
+@router.post("/api/portal/trip/loc")
+def trip_loc(body: TripPoint, authorization: str = Header(None), x_role: str = Header(None)):
+    c = ctx(authorization, x_role, TRIP_ROLES)
+    r = _trip_route(c, body.route)
+    if not van.trip_get(r["id"]):  # trip ended elsewhere (or timed out): tell the phone to stop
+        return {"ok": False, "trip": False}
+    try:
+        res = van.driver_point(r, body.model_dump())
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    return {"ok": True, "trip": True, "saved": res}
