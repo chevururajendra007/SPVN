@@ -586,7 +586,7 @@ function alertsCard(){if(!pushOK()||ls.get('spv-alerts')==='on'&&Notification.pe
     <p class="muted" style="margin:4px 0 10px">Homework, absent alerts and school news arrive automatically as phone notifications. Free, no SMS.</p>
     <button class="btn btn-gold btn-sm" onclick="enableAlerts(this)">Turn on alerts</button></div>`}
 // ---- install on any phone / computer, update notices and forced updates
-const APP_VERSION='2026.12.17.5';
+const APP_VERSION='2026.12.17.6';
 const standalone=()=>matchMedia('(display-mode: standalone)').matches||navigator.standalone===true;
 const UA=navigator.userAgent,isIOS=/iPad|iPhone|iPod/.test(UA)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1),
   inApp=/FBAN|FBAV|Instagram|WhatsApp|Line\/|wv\)|; wv/.test(UA),isSafari=/Safari/.test(UA)&&!/CriOS|FxiOS|EdgiOS/.test(UA);
@@ -762,6 +762,22 @@ async home(v){
       <label>About (optional)</label><input id="bk_m" maxlength="300" placeholder="e.g. Maths progress">
       <button class="btn btn-navy" id="bk_go">Request meeting</button></div>
     ${appts.length?`<div style="margin-top:10px">${appts.map(a=>`<div class="kv"><span>${a.kind==='principal'?'Principal':a.kind==='teacher'?'Class teacher':'Visit'} · ${esc(a.date)} ${esc(a.slot||'')}</span><span class="chip ${a.status==='confirmed'?'good':a.status==='declined'?'bad':'mute'}">${esc(a.status==='new'?'waiting':a.status)}</span></div>`).join('')}</div>`:''}</details>`;
+  const ymd=t=>{const x=new Date(t);return new Date(x.getTime()-x.getTimezoneOffset()*6e4).toISOString().slice(0,10)};
+  const lvMin=ymd(Date.now()-7*864e5),lvMax=ymd(Date.now()+60*864e5),lvToday=ymd(Date.now());
+  const LV_TE={fever:'జ్వరం / జలుబు',health:'అనారోగ్యం / డాక్టర్ వద్దకు',family:'కుటుంబ కార్యక్రమం / ఊరికి',emergency:'కుటుంబ అత్యవసరం',other:'ఇతర కారణం'};
+  const lvChip={pending:['warn','Waiting for teacher'],approved:['good','Approved'],declined:['bad','Not approved'],cancelled:['mute','Cancelled']};
+  const lvWhen=x=>x.from===x.to?new Date(x.from).toLocaleDateString('en-IN',{weekday:'short',day:'numeric',month:'short'}):`${new Date(x.from).toLocaleDateString('en-IN',{day:'numeric',month:'short'})} – ${new Date(x.to).toLocaleDateString('en-IN',{day:'numeric',month:'short'})} (${x.days} days)`;
+  const leaveCard=`<details class="card" id="lvCard" ${(d.leaves||[]).some(x=>x.status==='pending')?'open':''}><summary><b>📝 Apply for leave · సెలవు దరఖాస్తు</b></summary>
+    <div class="f" style="margin-top:10px">
+      ${d.children.length>1?`<label>Child · పిల్లవాడు</label><select id="lv_k">${d.children.map(k=>`<option value="${esc(k.id)}">${esc(k.name)} · Class ${k.class}</option>`).join('')}</select>`:`<input type="hidden" id="lv_k" value="${esc(d.children[0]?.id||'')}">`}
+      <div class="grid2"><div class="f"><label>From · నుండి</label><input id="lv_a" type="date" min="${lvMin}" max="${lvMax}" value="${lvToday}"></div>
+        <div class="f"><label>To · వరకు</label><input id="lv_b" type="date" min="${lvMin}" max="${lvMax}" value="${lvToday}"></div></div>
+      <label>Reason · కారణం</label><select id="lv_r">${Object.entries(d.leave_reasons||{}).map(([k,t])=>`<option value="${k}">${esc(t)} · ${LV_TE[k]||''}</option>`).join('')}</select>
+      <label>Note for the teacher <span class="muted" id="lv_nh">(optional)</span></label><input id="lv_n" maxlength="300" placeholder="e.g. Doctor said 2 days rest">
+      <button class="btn btn-navy" id="lv_go">Send to class teacher</button></div>
+    ${(d.leaves||[]).length?`<div style="margin-top:12px">${d.leaves.slice(0,8).map(x=>`<div class="kv"><span><b>${esc(x.name)}</b> · ${esc(lvWhen(x))}<br><small class="muted">${esc((d.leave_reasons||{})[x.reason]||x.reason)}${x.reply?' · Teacher: '+esc(x.reply):''}</small></span>
+      <span><span class="chip ${lvChip[x.status]?.[0]||'mute'}">${lvChip[x.status]?.[1]||esc(x.status)}</span>${x.status==='pending'?` <button class="btn btn-line btn-sm" data-lvc="${esc(x.id)}">Cancel</button>`:''}</span></div>`).join('')}</div>`:''}
+  </details>`;
   v.innerHTML=statusBanners()+alertsCard()+`<h2 class="h">My children · <span class="te">నా పిల్లలు</span></h2>`+d.children.map(k=>{
     const a=k.attendance,today=a.today==='P'?'<span class="chip good">Present today</span>':a.today==='A'?'<span class="chip bad">Absent today</span>':'<span class="chip mute">Today not marked</span>';
     const exams=Object.keys(k.marks||{});const subs=exams.length?Object.keys(k.marks[exams[0]]):[];
@@ -783,7 +799,16 @@ async home(v){
       ${k.lessons&&k.lessons.length?`<h3 class="h">📖 Lesson notes</h3>${k.lessons.map(l=>`<details class="item"><summary><b>${esc(l.subject)}: ${esc(l.title)}</b> <small>${esc(l.date)}</small></summary><p>${esc(l.summary)}</p></details>`).join('')}`:''}
       <h3 class="h">Homework</h3>${k.homework.map(h=>`<div class="item"><small>${esc(h.date)} · ${esc(h.subject)} · ${esc(h.by)}</small><p>${esc(h.text)}</p></div>`).join('')||'<p class="muted">No homework posted yet.</p>'}
     </div>`}).join('')+
-    book+`<h3 class="h">School updates</h3><div class="card">${d.updates.map(u=>`<div class="item"><small>${esc(u.date)} · ${esc(u.from)}</small><p>${esc(u.text)}</p></div>`).join('')||'<p class="muted">No updates yet.</p>'}</div>`;
+    leaveCard+book+`<h3 class="h">School updates</h3><div class="card">${d.updates.map(u=>`<div class="item"><small>${esc(u.date)} · ${esc(u.from)}</small><p>${esc(u.text)}</p></div>`).join('')||'<p class="muted">No updates yet.</p>'}</div>`;
+  $('lv_r').onchange=()=>{$('lv_nh').textContent=$('lv_r').value==='other'?'(needed)':'(optional)'};
+  $('lv_a').onchange=()=>{if($('lv_b').value<$('lv_a').value)$('lv_b').value=$('lv_a').value};
+  $('lv_go').onclick=async()=>{const b={student:$('lv_k').value,start:$('lv_a').value,end:$('lv_b').value||$('lv_a').value,reason:$('lv_r').value,note:$('lv_n').value.trim()};
+    if(!b.start)return toast('Choose the date');if(b.reason==='other'&&b.note.length<3)return toast('Please write the reason');
+    const btn=$('lv_go');btn.disabled=true;btn.textContent='Sending…';
+    try{await post('/api/portal/leave',b);toast('Leave request sent to the class teacher');CACHE.clear();show('home')}
+    catch(e){toast(e.message);btn.disabled=false;btn.textContent='Send to class teacher'}};
+  v.querySelectorAll('[data-lvc]').forEach(b=>b.onclick=async()=>{if(!confirm('Cancel this leave request?'))return;
+    try{await post('/api/portal/leave/'+encodeURIComponent(b.dataset.lvc)+'/cancel',{});toast('Cancelled');CACHE.clear();show('home')}catch(e){toast(e.message)}});
   $('bk_go').onclick=async()=>{const b={kind:$('bk_k').value,date:$('bk_d').value,slot:$('bk_s').value,msg:$('bk_m').value.trim()};
     if(!b.date)return toast('Choose a date');const btn=$('bk_go');btn.disabled=true;btn.textContent='Sending…';
     try{await post('/api/portal/frontdesk',b);
@@ -797,22 +822,34 @@ async van(v){return VIEWS.routes(v)},
 async attendance(v){
   const mgmt=S.role!=='teacher';let cls=mgmt?(Number(ls.get('spv-cls'))||1):0;
   const load=async()=>{
-    const d=await api('/api/portal/class'+(mgmt?`?cls=${cls}`:''));const st={};d.students.forEach(s=>st[s.id]=s.today||'P');
+    const d=await api('/api/portal/class'+(mgmt?`?cls=${cls}`:''));const st={};const OL=d.on_leave||{};
+    d.students.forEach(s=>st[s.id]=s.today||(OL[s.id]?'A':'P'));
+    const pendLv=(d.leave_requests||[]).filter(x=>x.status==='pending'),doneLv=(d.leave_requests||[]).filter(x=>x.status!=='pending').slice(0,6);
+    const lvW=x=>x.from===x.to?new Date(x.from).toLocaleDateString('en-IN',{weekday:'short',day:'numeric',month:'short'}):`${new Date(x.from).toLocaleDateString('en-IN',{day:'numeric',month:'short'})} – ${new Date(x.to).toLocaleDateString('en-IN',{day:'numeric',month:'short'})} (${x.days} days)`;
+    const LVR={fever:'Fever / cold',health:'Other illness / doctor visit',family:'Family function / out of town',emergency:'Family emergency',other:'Other'};
+    const lvBox=(pendLv.length||doneLv.length)?`<div class="card" id="lvT"><b>📝 Leave requests from parents</b>
+      ${pendLv.map(x=>`<div style="border-top:1px solid var(--line);padding:10px 0"><b>${esc(x.name)}</b> · ${esc(lvW(x))}<div class="muted" style="font-size:13px">${esc(LVR[x.reason]||x.reason)}${x.note?' · '+esc(x.note):''}</div>
+        <div class="inline" style="gap:6px;margin-top:6px"><button class="btn btn-navy btn-sm" data-lva="${esc(x.id)}">Approve</button><button class="btn btn-line btn-sm" data-lvd="${esc(x.id)}">Decline</button></div></div>`).join('')||'<p class="muted" style="margin:4px 0">No new requests.</p>'}
+      ${doneLv.length?`<details><summary class="muted">Recent</summary>${doneLv.map(x=>`<div class="muted" style="font-size:13px;margin-top:4px"><span class="chip ${x.status==='approved'?'good':x.status==='declined'?'bad':'mute'}">${esc(x.status)}</span> ${esc(x.name)} · ${esc(lvW(x))}</div>`).join('')}</details>`:''}</div>`:'';
     v.innerHTML=statusBanners()+`<h2 class="h">Attendance · Class ${d.class}</h2>
       ${mgmt?`<div class="inline" style="margin-bottom:10px"><select id="clsSel" class="btn-line" style="padding:8px 12px;border-radius:999px">${[1,2,3,4,5,6,7,8,9,10].map(c=>`<option ${c===d.class?'selected':''}>${c}</option>`).join('')}</select><span class="muted">Choose class</span></div>`:''}
       <p class="muted">${esc(d.date)} · ${d.saved?'<span class="chip good">Saved today</span> You can correct and save again.':'Tap A for absent students, then Save. Parents of absent students get a WhatsApp message.'}</p>
+      ${lvBox}
       <div class="inline" style="margin:10px 0"><button class="btn btn-line btn-sm" id="allP">All present</button><span class="muted" id="cnt"></span></div>
-      <div class="card" style="padding:4px 14px">${d.students.map(s=>`<div class="att"><div class="nm"><b>${s.sno}. ${esc(s.name)}</b><small>${esc(s.parent)}</small></div>
+      <div class="card" style="padding:4px 14px">${d.students.map(s=>`<div class="att"><div class="nm"><b>${s.sno}. ${esc(s.name)}</b><small>${esc(s.parent)}${OL[s.id]?` <span class="chip warn">On leave · ${esc(OL[s.id])}</span>`:''}</small></div>
         <div class="pa" data-id="${esc(s.id)}"><button class="p">P</button><button class="a">A</button></div></div>`).join('')}</div>
       <div class="sticky"><button class="btn btn-navy" style="width:100%" id="saveAtt">Save attendance</button></div><div id="attRes"></div>`;
     const paint=()=>{let a=0;v.querySelectorAll('.pa').forEach(p=>{const x=st[p.dataset.id];p.querySelector('.p').classList.toggle('on',x==='P');p.querySelector('.a').classList.toggle('on',x==='A');if(x==='A')a++});
       $('cnt').textContent=`${d.students.length-a} present · ${a} absent`};
     v.querySelectorAll('.pa').forEach(p=>{p.querySelector('.p').onclick=()=>{st[p.dataset.id]='P';paint()};p.querySelector('.a').onclick=()=>{st[p.dataset.id]='A';paint()}});
-    $('allP').onclick=()=>{Object.keys(st).forEach(k=>st[k]='P');paint()};paint();
+    $('allP').onclick=()=>{Object.keys(st).forEach(k=>st[k]=OL[k]?'A':'P');paint()};paint();
+    v.querySelectorAll('[data-lva],[data-lvd]').forEach(b=>b.onclick=async()=>{const ok=!!b.dataset.lva,id=b.dataset.lva||b.dataset.lvd;
+      const n=ok?'':prompt('Reason for not approving (the parent will see this)');if(!ok&&n===null)return;const note=n||'';
+      try{await post('/api/portal/leave/'+encodeURIComponent(id),{approve:ok,note});toast(ok?'Leave approved, parent informed':'Declined, parent informed');CACHE.clear();load()}catch(e){toast(e.message)}});
     if(mgmt)$('clsSel').onchange=e=>{cls=Number(e.target.value);ls.set('spv-cls',cls);load()};
     $('saveAtt').onclick=async()=>{$('saveAtt').disabled=true;
       try{const r=await post('/api/portal/attendance',{cls:d.class,marks:st});
-        $('attRes').innerHTML=`<div class="card"><div class="banner ok">✅ Saved: ${r.present} present, ${r.absent} absent.</div>
+        $('attRes').innerHTML=`<div class="card"><div class="banner ok">✅ Saved: ${r.present} present, ${r.absent} absent${r.on_leave?` (${r.on_leave} on approved leave, no alert sent)`:''}.</div>
           ${r.messages.length?`<h3 class="h">WhatsApp to parents of absent students</h3>${r.messages.map(m=>`<div class="res" style="cursor:default"><span>${esc(m.name)}</span>${waBtn(m)}</div>`).join('')}
           ${r.messages.some(m=>m.status==='queued')?'<p class="muted" style="margin-top:8px">Tap each button to send from your WhatsApp (automatic sending starts once the school WhatsApp Business number is connected).</p>':''}`:'<p class="muted">No new absent alerts.</p>'}</div>`;
         $('attRes').scrollIntoView({behavior:'smooth'});toast('Attendance saved');

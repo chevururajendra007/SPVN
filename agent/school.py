@@ -372,8 +372,10 @@ def save_attendance(cls, marks: dict, by_phone: str, by_name: str, d: str | None
     sheet = att_sheet(d, cls) or {"notified": []}
     notified = set(sheet.get("notified", []))
     messages = []
+    import leave
+    on_leave = leave.on_leave(cls, d)  # approved leave: the parent already told us, so no absent alert
     for sid, v in clean.items():
-        if v == "A" and sid not in notified:  # one alert per child per day, even if saved twice
+        if v == "A" and sid not in notified and sid not in on_leave:  # one alert per child per day
             m = notify.send(kids[sid]["phone"], absent_message(kids[sid], d, by_name), "absent",
                             {"student": sid, "date": d})
             notified.add(sid)
@@ -382,7 +384,8 @@ def save_attendance(cls, marks: dict, by_phone: str, by_name: str, d: str | None
     store.set(f"att:{d}:{cls}", {"date": d, "class": int(cls), "marks": clean, "by": by_phone, "by_name": by_name,
                                  "at": int(time.time()), "notified": sorted(notified)})
     return {"date": d, "class": int(cls), "present": sum(v == "P" for v in clean.values()),
-            "absent": sum(v == "A" for v in clean.values()), "messages": messages}
+            "absent": sum(v == "A" for v in clean.values()), "messages": messages,
+            "on_leave": sum(1 for sid, v in clean.items() if v == "A" and sid in on_leave)}
 
 
 def attendance_summary(d: str | None = None) -> dict:

@@ -1190,3 +1190,50 @@ def test_excel_export_super_admin_only_and_matches_data(client):
     assert wb["Vans & routes"].max_row - 1 == len(school.routes())
     acts = [x["action"] for x in client.get("/api/portal/activity?days=1", headers=sa).json()["items"]]
     assert "excel_export" in acts
+
+
+def test_leave_application_parent_to_class_teacher(client):
+    """Parent applies (reason list), only that class's teacher decides, parent is told, no absent alert."""
+    import datetime as dt
+    import school, store
+    kid = school.children(PARENT_A)[0]
+    p, _ = login(client, PARENT_A, "parent")
+    today = school.today()
+    tomorrow = (dt.date.fromisoformat(today) + dt.timedelta(days=1)).isoformat()
+    home = client.get("/api/portal/parent", headers=p).json()
+    assert set(home["leave_reasons"]) == {"fever", "health", "family", "emergency", "other"}
+    bad = lambda body: client.post("/api/portal/leave", headers=p, json=body).status_code
+    assert bad({"student": kid["id"], "start": today, "reason": "holiday"}) == 400            # not in the list
+    assert bad({"student": kid["id"], "start": today, "reason": "other", "note": ""}) == 400   # 'other' needs a note
+    assert bad({"student": kid["id"], "start": tomorrow, "end": today, "reason": "fever"}) == 400
+    assert bad({"student": "SPV9999", "start": today, "reason": "fever"}) == 400                # not my child
+    lv = client.post("/api/portal/leave", headers=p, json={"student": kid["id"], "start": today, "end": tomorrow,
+                                                          "reason": "fever", "note": "Doctor said rest"}).json()
+    assert lv["status"] == "pending" and lv["days"] == 2
+    assert bad({"student": kid["id"], "start": tomorrow, "reason": "health"}) == 400           # overlaps
+    # the class teacher got a message and sees the request
+    ct = school.class_teacher(kid["class"])
+    if ct:  # an earlier test may have removed this class's teacher
+        assert any(m["to"] == ct["phone"] and m["kind"] == "leave" for m in store.get("outbox"))
+    other_cls = 10 if int(kid["class"]) != 10 else 9
+    other_t = next((t for t in school.team() if t["role"] == "teacher" and int(t["class"]) != int(kid["class"])), None) \
+        or school.add_member("9000000771", "Test Teacher", "teacher", other_cls, "test") or \
+        next(t for t in school.team() if t["phone"] == "9000000771")
+    ot, _ = login(client, other_t["phone"], "teacher")
+    assert client.post(f"/api/portal/leave/{lv['id']}", headers=ot, json={"approve": True}).status_code == 403
+    assert client.post(f"/api/portal/leave/{lv['id']}", headers=p, json={"approve": True}).status_code == 403
+    mgmt, _ = login(client, PRINCIPAL, "principal")
+    cls = client.get(f"/api/portal/class?cls={kid['class']}", headers=mgmt).json()
+    assert any(x["id"] == lv["id"] for x in cls["leave_requests"])
+    ok = client.post(f"/api/portal/leave/{lv['id']}", headers=mgmt, json={"approve": True}).json()
+    assert ok["status"] == "approved"
+    assert any(m["to"] == PARENT_A and "APPROVED" in m["text"] for m in store.get("outbox"))
+    cls = client.get(f"/api/portal/class?cls={kid['class']}", headers=mgmt).json()
+    assert cls["on_leave"][kid["id"]] == "Fever / cold"
+    # marking the child absent today sends NO absent alert (the parent already told us)
+    marks = {s["id"]: "P" for s in cls["students"]}
+    marks[kid["id"]] = "A"
+    res = client.post("/api/portal/attendance", headers=mgmt, json={"cls": kid["class"], "marks": marks}).json()
+    assert res["on_leave"] == 1 and not any(m["student"] == kid["id"] for m in res["messages"])
+    # parent can cancel only a pending request
+    assert client.post(f"/api/portal/leave/{lv['id']}/cancel", headers=p).status_code == 400

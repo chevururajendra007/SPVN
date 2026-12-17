@@ -24,6 +24,7 @@ from pydantic import BaseModel, Field
 
 import approvals
 import auth
+import leave
 import backup
 import notify
 import school
@@ -542,6 +543,7 @@ def parent_home(authorization: str = Header(None), x_role: str = Header(None)):
             "fee_reminder": school.fee_flag(k), "balance_pct": round(school.balance_pct(k) * 100),
             "route_info": routes.get(k.get("route")), "lessons": lessons.notes(k["class"], 5),
             "practical": practicals.class_view(k["class"], school.today())})
+    leaves = leave.for_parent(c["phone"])
     ups = {}
     for k in kids:
         for u in school.updates_for(k["class"], 8):
@@ -551,6 +553,7 @@ def parent_home(authorization: str = Header(None), x_role: str = Header(None)):
         k["practical"] = next(w for w in pv["weeks"] if w["no"] == pv["current"])
     import frontdesk
     return {"children": out, "updates": sorted(ups.values(), key=lambda u: u["id"], reverse=True)[:8],
+            "leaves": leaves, "leave_reasons": leave.REASONS,
             "appointments": frontdesk.mine(c["phone"])}
 
 
@@ -568,10 +571,54 @@ def class_view(cls: int = 0, authorization: str = Header(None), x_role: str = He
     c = ctx(authorization, x_role, ("teacher",) + MGMT)
     k = _class_for(c, cls)
     sheet = school.att_sheet(school.today(), k)
+    ol = leave.on_leave(k, school.today())
     return {"class": k, "date": school.today(), "teacher": (school.class_teacher(k) or {}).get("name"),
+            "on_leave": {sid: leave.REASONS.get(x["reason"], "") for sid, x in ol.items()},
+            "leave_requests": leave.for_class(k, 40),
             "students": [school.card(s, c["role"] in FEE_ROLES) | {"today": (sheet or {}).get("marks", {}).get(s["id"])}
                          for s in school.class_students(k)],
             "saved": bool(sheet), "homework": school.homework(k, 10), "lessons": lessons.notes(k, 10)}
+
+
+class LeaveIn(BaseModel):
+    student: str = Field(max_length=20)
+    start: str = Field(max_length=10)
+    end: str = Field("", max_length=10)
+    reason: str = Field(max_length=20)
+    note: str = Field("", max_length=300)
+
+
+class LeaveDecideIn(BaseModel):
+    approve: bool
+    note: str = Field("", max_length=300)
+
+
+@router.post("/api/portal/leave")
+def leave_apply(body: LeaveIn, authorization: str = Header(None), x_role: str = Header(None)):
+    c = ctx(authorization, x_role, ("parent",))
+    it = _err(leave.apply, c["phone"], body.student, body.start, body.end, body.reason, body.note)
+    auth.audit(c["phone"], "leave_applied", {"student": it["student"], "from": it["from"], "to": it["to"], "reason": it["reason"]})
+    return it
+
+
+@router.post("/api/portal/leave/{lid}")
+def leave_decide(lid: str, body: LeaveDecideIn, authorization: str = Header(None), x_role: str = Header(None)):
+    c = ctx(authorization, x_role, ("teacher",) + APPROVERS)
+    try:
+        it = leave.decide(lid, body.approve, body.note, c["phone"], c.get("name") or c["role"].title(),
+                          c.get("class") if c["role"] == "teacher" else None)
+    except PermissionError as e:
+        raise HTTPException(403, str(e))
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    auth.audit(c["phone"], "leave_approved" if body.approve else "leave_declined", {"student": it["student"], "from": it["from"]})
+    return it
+
+
+@router.post("/api/portal/leave/{lid}/cancel")
+def leave_cancel(lid: str, authorization: str = Header(None), x_role: str = Header(None)):
+    c = ctx(authorization, x_role, ("parent",))
+    return _err(leave.cancel, lid, c["phone"])
 
 
 class AttendanceIn(BaseModel):
