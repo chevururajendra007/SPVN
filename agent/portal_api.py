@@ -437,6 +437,18 @@ def backup_download(authorization: str = Header(None), x_role: str = Header(None
                     headers={"Content-Disposition": f'attachment; filename="{name}"', "Cache-Control": "no-store"})
 
 
+@router.get("/api/portal/export.xlsx")
+def export_excel(authorization: str = Header(None), x_role: str = Header(None)):
+    """Readable Excel of the school data (NOT encrypted) - super admin only, logged."""
+    c = ctx(authorization, x_role, ("superadmin",))
+    import export
+    from fastapi.responses import Response
+    name, data = export.build()
+    auth.audit(c["phone"], "excel_export", {"bytes": len(data)})
+    return Response(data, media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                    headers={"Content-Disposition": f'attachment; filename="{name}"', "Cache-Control": "no-store"})
+
+
 class RestoreIn(BaseModel):
     name: str = Field(max_length=80)
     confirm: str = Field(max_length=20)

@@ -586,7 +586,7 @@ function alertsCard(){if(!pushOK()||ls.get('spv-alerts')==='on'&&Notification.pe
     <p class="muted" style="margin:4px 0 10px">Homework, absent alerts and school news arrive automatically as phone notifications. Free, no SMS.</p>
     <button class="btn btn-gold btn-sm" onclick="enableAlerts(this)">Turn on alerts</button></div>`}
 // ---- install on any phone / computer, update notices and forced updates
-const APP_VERSION='2026.12.17.4';
+const APP_VERSION='2026.12.17.5';
 const standalone=()=>matchMedia('(display-mode: standalone)').matches||navigator.standalone===true;
 const UA=navigator.userAgent,isIOS=/iPad|iPhone|iPod/.test(UA)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1),
   inApp=/FBAN|FBAV|Instagram|WhatsApp|Line\/|wv\)|; wv/.test(UA),isSafari=/Safari/.test(UA)&&!/CriOS|FxiOS|EdgiOS/.test(UA);
@@ -1211,6 +1211,10 @@ async backup(v){
       <div class="inline" style="margin-top:10px;gap:8px;flex-wrap:wrap"><button class="btn btn-navy btn-sm" id="bkNow" ${d.ready?'':'disabled'}>Back up now</button>
         <button class="btn btn-line btn-sm" id="bkDl">Download full backup</button></div>
       <p class="muted" style="margin:8px 0 0;font-size:13px">Download a copy once a week and keep it on a laptop or Google Drive. Backups are encrypted: they open only with the school's data key, so keep your saved key safe.</p></div>
+    <div class="card"><b>Export to Excel (readable)</b>
+      <p class="muted" style="margin:4px 0 8px">One Excel file with students, fee payments, fee entries, staff, vans &amp; routes, the last 60 days of attendance, and enquiries.
+      <b>This file is not encrypted:</b> anyone who has it can read names, mobile numbers and fees. Keep it private and delete it when done.</p>
+      <button class="btn btn-navy btn-sm" id="xlDl">Export to Excel</button></div>
     <div class="card"><b>Weekly copy to your computer (Windows)</b>
       <p class="muted" style="margin:4px 0 8px">Every Sunday the computer downloads a full backup into <b>Documents › SPV Backups</b> and deletes copies older than 2 weeks. If the computer is off on Sunday, it catches up the next time it's on.</p>
       ${(d.copies||[]).map(c=>`<div class="kv"><span>💻 ${esc(c.label)}</span><span>${c.last?'Last copy '+when(c.last):'<span class="chip warn">Not run yet</span>'} <button class="btn btn-line btn-sm" data-cc="${esc(c.id)}" style="margin-left:6px">Cancel</button></span></div>`).join('')}
@@ -1227,6 +1231,13 @@ async backup(v){
     <div class="card"><b>Restore from a downloaded file</b><p class="muted" style="margin:4px 0 8px">Only if the online backups are gone. Uses a .spvbackup file you downloaded earlier.</p>
       <input type="file" id="bkFile" accept=".spvbackup"><button class="btn btn-line btn-sm" id="bkUp" style="margin-left:6px">Restore from file</button></div>
     <div class="banner warn">Restoring puts ALL school data back to that moment. Changes made after it are undone. A backup of the current data is saved first, so a restore can itself be undone.</div>`;
+  $('xlDl').onclick=async()=>{if(!confirm('This Excel file is NOT encrypted: it shows names, mobile numbers and fees. Download it?'))return;
+    $('xlDl').disabled=true;$('xlDl').textContent='Preparing…';
+    try{const r=await fetch('/api/portal/export.xlsx',{headers:{'X-Device':deviceId(),'X-Device-Label':deviceLabel(),Authorization:'Bearer '+S.token,'X-Role':S.role}});
+      if(!r.ok){let m='Could not export';try{m=(await r.json()).detail||m}catch(_){}throw new Error(m)}
+      const name=(r.headers.get('content-disposition')||'').match(/filename="([^"]+)"/)?.[1]||'SPV-school-data.xlsx';
+      const a=document.createElement('a');a.href=URL.createObjectURL(await r.blob());a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),5000);toast('Excel downloaded')}
+    catch(e){toast(e.message)}finally{$('xlDl').disabled=false;$('xlDl').textContent='Export to Excel'}};
   $('cpSet').onclick=async()=>{const label=prompt('Name for this computer (e.g. Office PC, Home laptop)','Home laptop');if(label===null)return;
     try{const r=await fetch('/api/portal/backups/copy-setup',{method:'POST',headers:{'Content-Type':'application/json','X-Device':deviceId(),'X-Device-Label':deviceLabel(),Authorization:'Bearer '+S.token,'X-Role':S.role},body:JSON.stringify({label})});
       if(!r.ok){let m='Could not make the setup file';try{m=(await r.json()).detail||m}catch(_){}throw new Error(m)}

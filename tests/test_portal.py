@@ -1166,3 +1166,27 @@ def test_weekly_copy_to_computer_and_check_file(client):
     assert c["last"] and "h" not in c
     client.post(f"/api/portal/backups/copy-keys/{c['id']}/cancel", headers=sa)
     assert client.get("/api/backup/weekly", headers={"Authorization": f"Bearer {key}"}).status_code == 401
+
+
+def test_excel_export_super_admin_only_and_matches_data(client):
+    import io
+    import openpyxl
+    import school
+    sa, _ = login(client, PRINCIPAL, "superadmin")
+    p, _ = login(client, PRINCIPAL, "principal")
+    assert client.get("/api/portal/export.xlsx", headers=p).status_code == 403
+    sid = school.students()[0]["id"]
+    school.update_student(sid, {"parent": "=HYPERLINK(\"http://x\",\"click\")"}, "test", True)
+    r = client.get("/api/portal/export.xlsx", headers=sa)
+    assert r.status_code == 200 and r.headers["content-disposition"].endswith('.xlsx"')
+    wb = openpyxl.load_workbook(io.BytesIO(r.content))
+    assert wb.sheetnames[0] == "About this file" and {"Students", "Fee payments", "Staff & logins", "Vans & routes"} <= set(wb.sheetnames)
+    ws = wb["Students"]
+    assert ws.max_row - 1 == len(school.students())
+    row = next(r for r in ws.iter_rows(min_row=2, values_only=True) if r[0] == sid)
+    assert row[5].startswith("'=")                      # formula stays text
+    s = school.student(sid)
+    assert row[10] == int(s["fee_total"]) - int(s["fee_paid"])
+    assert wb["Vans & routes"].max_row - 1 == len(school.routes())
+    acts = [x["action"] for x in client.get("/api/portal/activity?days=1", headers=sa).json()["items"]]
+    assert "excel_export" in acts
