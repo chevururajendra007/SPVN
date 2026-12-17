@@ -1133,3 +1133,36 @@ def test_incremental_backups_and_restore(client, tmp_path, monkeypatch):
     backup._prune(t)
     left = set(t.list())
     assert old(60, "full") not in left and old(40, "full") in left and old(29, "inc") in left
+
+
+def test_weekly_copy_to_computer_and_check_file(client):
+    """Setup file carries a key that can ONLY fetch the encrypted backup; cancel stops it; check a file."""
+    import base64, re
+    import school
+    sa, _ = login(client, PRINCIPAL, "superadmin")
+    p, _ = login(client, PRINCIPAL, "principal")
+    assert client.post("/api/portal/backups/copy-setup", headers=p, json={"label": "x"}).status_code == 403
+    f = client.post("/api/portal/backups/copy-setup", headers=sa, json={"label": "Home laptop"})
+    assert f.status_code == 200 and f.content.startswith(b"@echo off")
+    txt = f.content.decode("ascii")
+    inst = txt[txt.rindex("#SPV-INSTALL#") + 13:]
+    assert "Register-ScheduledTask" in inst and "-StartWhenAvailable" in inst
+    weekly = base64.b64decode(re.search(r"FromBase64String\('([^']+)'\)", inst).group(1)).decode()
+    key = re.search(r"\$Key  = '([^']+)'", weekly).group(1)
+    assert key.startswith("spvdl_") and "AddDays(-$Keep)" in weekly and "$Keep = 14" in weekly
+    assert re.search(r"\$Url  = '(https://[^']+/api/backup/weekly)'", weekly)
+    # the key fetches the backup, and nothing else
+    r = client.get("/api/backup/weekly", headers={"Authorization": f"Bearer {key}"})
+    assert r.status_code == 200 and r.content[:4] == b"SPVB"
+    assert client.get("/api/portal/me", headers={"Authorization": f"Bearer {key}", "X-Role": "superadmin"}).status_code == 401
+    assert client.get("/api/backup/weekly", headers={"Authorization": "Bearer spvdl_wrong"}).status_code == 401
+    # check the downloaded file
+    info = client.post("/api/portal/backups/inspect", headers=sa, content=r.content).json()
+    assert info["students"] == len(school.students()) and info["records"] > 5
+    assert client.post("/api/portal/backups/inspect", headers=sa, content=b"hello").status_code == 400
+    # listed, then cancelled -> stops working
+    copies = client.get("/api/portal/backups", headers=sa).json()["copies"]
+    c = next(x for x in copies if x["label"] == "Home laptop")
+    assert c["last"] and "h" not in c
+    client.post(f"/api/portal/backups/copy-keys/{c['id']}/cancel", headers=sa)
+    assert client.get("/api/backup/weekly", headers={"Authorization": f"Bearer {key}"}).status_code == 401

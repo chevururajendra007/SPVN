@@ -585,7 +585,7 @@ function alertsCard(){if(!pushOK()||ls.get('spv-alerts')==='on'&&Notification.pe
     <p class="muted" style="margin:4px 0 10px">Homework, absent alerts and school news arrive automatically as phone notifications. Free, no SMS.</p>
     <button class="btn btn-gold btn-sm" onclick="enableAlerts(this)">Turn on alerts</button></div>`}
 // ---- install on any phone / computer, update notices and forced updates
-const APP_VERSION='2026.12.17.3';
+const APP_VERSION='2026.12.17.4';
 const standalone=()=>matchMedia('(display-mode: standalone)').matches||navigator.standalone===true;
 const UA=navigator.userAgent,isIOS=/iPad|iPhone|iPod/.test(UA)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1),
   inApp=/FBAN|FBAV|Instagram|WhatsApp|Line\/|wv\)|; wv/.test(UA),isSafari=/Safari/.test(UA)&&!/CriOS|FxiOS|EdgiOS/.test(UA);
@@ -1210,13 +1210,39 @@ async backup(v){
       <div class="inline" style="margin-top:10px;gap:8px;flex-wrap:wrap"><button class="btn btn-navy btn-sm" id="bkNow" ${d.ready?'':'disabled'}>Back up now</button>
         <button class="btn btn-line btn-sm" id="bkDl">Download full backup</button></div>
       <p class="muted" style="margin:8px 0 0;font-size:13px">Download a copy once a week and keep it on a laptop or Google Drive. Backups are encrypted: they open only with the school's data key, so keep your saved key safe.</p></div>
+    <div class="card"><b>Weekly copy to your computer (Windows)</b>
+      <p class="muted" style="margin:4px 0 8px">Every Sunday the computer downloads a full backup into <b>Documents › SPV Backups</b> and deletes copies older than 2 weeks. If the computer is off on Sunday, it catches up the next time it's on.</p>
+      ${(d.copies||[]).map(c=>`<div class="kv"><span>💻 ${esc(c.label)}</span><span>${c.last?'Last copy '+when(c.last):'<span class="chip warn">Not run yet</span>'} <button class="btn btn-line btn-sm" data-cc="${esc(c.id)}" style="margin-left:6px">Cancel</button></span></div>`).join('')}
+      <button class="btn btn-navy btn-sm" id="cpSet" style="margin-top:8px">Set up on this computer</button>
+      <details style="margin-top:8px"><summary class="muted">How it works</summary><ol class="muted" style="margin:6px 0 0 18px;line-height:1.7">
+        <li>Tap the button on the Windows computer that should keep the copies. It downloads <b>SPV-weekly-backup-setup.cmd</b>.</li>
+        <li>Open it from Downloads. If Windows says "Windows protected your PC", tap <b>More info → Run anyway</b>.</li>
+        <li>A window shows "First copy saved" and opens the folder. Done: no admin rights needed.</li>
+        <li>Then delete the setup file from Downloads (it holds this computer's download key).</li></ol></details></div>
+    <div class="card"><b>Check a backup file</b><p class="muted" style="margin:4px 0 8px">.spvbackup files are encrypted and can't be opened like a document. Choose one here to see what's inside and confirm it's good. Nothing is changed.</p>
+      <input type="file" id="ckFile" accept=".spvbackup"><button class="btn btn-line btn-sm" id="ckGo" style="margin-left:6px">Check</button><div id="ckOut" style="margin-top:8px"></div></div>
     <h3 class="h">Restore points</h3><div class="card scroll"><table><tr><th>When</th><th>Type</th><th></th></tr>
       ${d.points.map(p=>`<tr><td>${when(p.at)}</td><td>${esc(TT[p.type]||p.type)}</td><td><button class="btn btn-line btn-sm" data-rs="${esc(p.name)}" data-at="${p.at}">Restore to this</button></td></tr>`).join('')||'<tr><td colspan="3" class="muted">No backups yet. Tap "Back up now".</td></tr>'}</table></div>
     <div class="card"><b>Restore from a downloaded file</b><p class="muted" style="margin:4px 0 8px">Only if the online backups are gone. Uses a .spvbackup file you downloaded earlier.</p>
       <input type="file" id="bkFile" accept=".spvbackup"><button class="btn btn-line btn-sm" id="bkUp" style="margin-left:6px">Restore from file</button></div>
     <div class="banner warn">Restoring puts ALL school data back to that moment. Changes made after it are undone. A backup of the current data is saved first, so a restore can itself be undone.</div>`;
+  $('cpSet').onclick=async()=>{const label=prompt('Name for this computer (e.g. Office PC, Home laptop)','Home laptop');if(label===null)return;
+    try{const r=await fetch('/api/portal/backups/copy-setup',{method:'POST',headers:{'Content-Type':'application/json','X-Device':deviceId(),'X-Device-Label':deviceLabel(),Authorization:'Bearer '+S.token,'X-Role':S.role},body:JSON.stringify({label})});
+      if(!r.ok){let m='Could not make the setup file';try{m=(await r.json()).detail||m}catch(_){}throw new Error(m)}
+      const a=document.createElement('a');a.href=URL.createObjectURL(await r.blob());a.download='SPV-weekly-backup-setup.cmd';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),5000);
+      toast('Downloaded. Open SPV-weekly-backup-setup.cmd from Downloads.');setTimeout(()=>{CACHE.clear();show('backup')},1500)}catch(e){toast(e.message)}};
+  v.querySelectorAll('[data-cc]').forEach(b=>b.onclick=async()=>{if(!confirm('Stop weekly copies to this computer? Its download key stops working.'))return;
+    try{await post('/api/portal/backups/copy-keys/'+encodeURIComponent(b.dataset.cc)+'/cancel',{});toast('Cancelled');CACHE.clear();show('backup')}catch(e){toast(e.message)}});
+  $('ckGo').onclick=async()=>{const f=$('ckFile').files[0];if(!f){toast('Choose a .spvbackup file');return}
+    try{const r=await api('/api/portal/backups/inspect',{method:'POST',body:f,headers:{'Content-Type':'application/octet-stream'}});
+      $('ckOut').innerHTML=`<div class="banner good">✓ Good backup, readable with the school's key.</div>
+        <div class="kv"><span>Made on</span><span>${when(r.at)}</span></div>
+        <div class="kv"><span>Students</span><span>${r.students??'-'}</span></div><div class="kv"><span>Staff logins</span><span>${r.staff??'-'}</span></div>
+        <div class="kv"><span>Vans / routes</span><span>${r.routes??'-'}</span></div><div class="kv"><span>Fee entries</span><span>${r.fee_entries??'-'}</span></div>
+        <div class="kv"><span>Activity log entries</span><span>${r.activity}</span></div><div class="kv"><span>All records</span><span>${r.records}</span></div>`}
+    catch(e){$('ckOut').innerHTML=`<div class="banner bad">${esc(e.message)}</div>`}};
   $('bkNow').onclick=async()=>{$('bkNow').disabled=true;$('bkNow').textContent='Backing up…';
-    try{const r=await post('/api/portal/backups/run',{});toast(`Backup saved: ${r.records} records (${TT[r.type]})`);show('backup')}catch(e){toast(e.message);$('bkNow').disabled=false;$('bkNow').textContent='Back up now'}};
+    try{const r=await post('/api/portal/backups/run',{});toast(`Backup saved: ${r.records} records (${TT[r.type]})`);CACHE.clear();show('backup')}catch(e){toast(e.message);$('bkNow').disabled=false;$('bkNow').textContent='Back up now'}};
   $('bkDl').onclick=async()=>{try{const h={'X-Device':deviceId(),'X-Device-Label':deviceLabel(),Authorization:'Bearer '+S.token,'X-Role':S.role};
     const r=await fetch('/api/portal/backups/download',{headers:h});if(!r.ok)throw new Error('Could not download');
     const name=(r.headers.get('content-disposition')||'').match(/filename="([^"]+)"/)?.[1]||'spv-backup.spvbackup';

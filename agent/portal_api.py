@@ -350,8 +350,67 @@ def backups(authorization: str = Header(None), x_role: str = Header(None)):
         err = None
     except Exception as e:
         pts, err = [], f"Backup storage could not be read ({type(e).__name__})"
+    copies = [{k: v for k, v in x.items() if k != "h"} for x in backup.copy_keys() if not x.get("off")]
     return {"ready": backup.ready(), "last": store.get("backup:last"), "points": pts[:120],
-            "keep_days": backup.KEEP_DAYS, "error": err}
+            "keep_days": backup.KEEP_DAYS, "error": err, "copies": copies}
+
+
+class CopySetupIn(BaseModel):
+    label: str = Field("My computer", max_length=60)
+
+
+@router.post("/api/portal/backups/copy-setup")
+def backup_copy_setup(body: CopySetupIn, request: Request, authorization: str = Header(None), x_role: str = Header(None)):
+    """Download a one-time Windows setup file that copies the full backup to this computer every week."""
+    c = ctx(authorization, x_role, ("superadmin",))
+    from fastapi.responses import Response
+    label = " ".join(body.label.split()) or "My computer"
+    token = _err(backup.make_copy_key, label, c["phone"])
+    url = str(request.base_url).rstrip("/").replace("http://", "https://") + "/api/backup/weekly"
+    auth.audit(c["phone"], "backup_copy_setup", {"computer": label})
+    return Response(backup.windows_setup(token, url), media_type="application/octet-stream",
+                    headers={"Content-Disposition": 'attachment; filename="SPV-weekly-backup-setup.cmd"',
+                             "Cache-Control": "no-store"})
+
+
+@router.post("/api/portal/backups/copy-keys/{kid}/cancel")
+def backup_copy_cancel(kid: str, authorization: str = Header(None), x_role: str = Header(None)):
+    c = ctx(authorization, x_role, ("superadmin",))
+    backup.cancel_copy_key(kid)
+    auth.audit(c["phone"], "backup_copy_cancel", {"id": kid})
+    return {"ok": True}
+
+
+@router.get("/api/backup/weekly")
+def backup_weekly(authorization: str = Header(None)):
+    """Used only by the weekly task on the super admin's computer: returns the encrypted full backup."""
+    from fastapi.responses import Response
+    token = (authorization or "")[7:] if (authorization or "").startswith("Bearer ") else ""
+    ip = (auth.REQUEST.get() or {}).get("ip", "")
+    if store.incr(f"copybad:{ip or 'none'}", 3600) > 20:
+        raise HTTPException(429, "Too many tries")
+    k = backup.use_copy_key(token) if token else None
+    if not k:
+        raise HTTPException(401, "This computer's backup key is not valid (it may have been cancelled)")
+    if store.incr(f"copyuse:{k['id']}", 86400) > 10:
+        raise HTTPException(429, "Too many downloads today")
+    name, data = backup.download()
+    auth.audit(k["by"], "backup_weekly_copy", {"computer": k["label"], "bytes": len(data)})
+    return Response(data, media_type="application/octet-stream",
+                    headers={"Content-Disposition": f'attachment; filename="{name}"', "Cache-Control": "no-store"})
+
+
+@router.post("/api/portal/backups/inspect")
+async def backup_inspect(request: Request, authorization: str = Header(None), x_role: str = Header(None)):
+    """Check a downloaded .spvbackup file: is it readable with our key, from when, what is inside."""
+    ctx(authorization, x_role, ("superadmin",))
+    data = await request.body()
+    if not data or len(data) > 4_400_000:
+        raise HTTPException(400, "Choose the backup file (.spvbackup)")
+    try:
+        return backup.inspect(data)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
 
 
 @router.post("/api/portal/backups/run")

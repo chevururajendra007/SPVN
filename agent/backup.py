@@ -274,3 +274,147 @@ def download() -> tuple[str, bytes]:
     now = time.time()
     data = _pack({"v": 1, "type": "download", "at": now, "rows": rows, "keys": allk, "audit": _audit_rows(None)})
     return f"spv-backup-{time.strftime('%Y-%m-%d', time.localtime(now))}.spvbackup", data
+
+
+# ---------------------------------------------------------------- check a backup file (no restore)
+def inspect(data: bytes) -> dict:
+    """Open a downloaded backup with the school's key and say what is inside, without changing anything."""
+    b = _unpack(data)
+    rows = b.get("rows", {})
+
+    def count(key):
+        k = "spv:" + key
+        if k not in rows:
+            return None
+        try:
+            v = store._open(k, rows[k])
+            v = store._unwrap(v)
+            return len(v) if isinstance(v, (list, dict)) else None
+        except Exception:
+            return None
+    return {"at": b.get("at"), "type": b.get("type"), "records": len(rows), "students": count("students"),
+            "staff": count("staff_roles"), "routes": count("routes"), "fee_entries": count("fee_entries"),
+            "activity": len(b.get("audit", [])), "key": "DATA_KEY_2" if data[5:6] == b"\x02" else "DATA_KEY"}
+
+
+# ---------------------------------------------------------------- weekly copy to the owner's own computer
+# A download key lets ONE computer fetch the encrypted full backup and nothing else. Only its hash is
+# stored. The key lives inside the setup file the super admin downloads; it can be cancelled any time.
+def copy_keys() -> list[dict]:
+    return store.get("backup:copykeys", []) or []
+
+
+def make_copy_key(label: str, by: str) -> str:
+    import hashlib
+    token = "spvdl_" + secrets.token_urlsafe(32)
+    rec = {"id": secrets.token_hex(4), "h": hashlib.sha256(token.encode()).hexdigest(), "label": label[:60],
+           "by": by, "at": int(time.time()), "last": None, "count": 0}
+
+    def add(cur):
+        if len([x for x in cur if not x.get("off")]) >= 3:
+            raise ValueError("Three computers already have weekly copies. Cancel one first.")
+        return cur + [rec]
+    store.update("backup:copykeys", add, [])
+    return token
+
+
+def use_copy_key(token: str) -> dict | None:
+    import hashlib, hmac as _h
+    if not token.startswith("spvdl_"):
+        return None
+    h = hashlib.sha256(token.encode()).hexdigest()
+    hit = {}
+
+    def touch(cur):
+        for x in cur:
+            if not x.get("off") and _h.compare_digest(x["h"], h):
+                x["last"], x["count"] = int(time.time()), x.get("count", 0) + 1
+                hit["x"] = dict(x)
+        return cur
+    store.update("backup:copykeys", touch, [])
+    return hit.get("x")
+
+
+def cancel_copy_key(kid: str) -> None:
+    def off(cur):
+        for x in cur:
+            if x["id"] == kid:
+                x["off"] = int(time.time())
+        return cur
+    store.update("backup:copykeys", off, [])
+
+
+WEEKLY_PS1 = r'''# SPV School - weekly backup copy to this computer (made by the SPV Portal app)
+# Every week: download the full encrypted backup into this folder, then delete copies older than 14 days.
+# A copy is deleted only after a new one has downloaded and been checked, so this folder is never empty.
+$ErrorActionPreference = 'Stop'
+$Dir  = Join-Path ([Environment]::GetFolderPath('MyDocuments')) 'SPV Backups'
+$Url  = '__URL__'
+$Key  = '__KEY__'
+$Keep = 14
+$Log  = Join-Path $Dir 'backup-log.txt'
+New-Item -ItemType Directory -Force -Path $Dir | Out-Null
+$name = 'spv-backup-' + (Get-Date -Format 'yyyy-MM-dd') + '.spvbackup'
+$tmp  = Join-Path $Dir ($name + '.part')
+try {
+    [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+    Invoke-WebRequest -Uri $Url -Headers @{ Authorization = "Bearer $Key" } -OutFile $tmp -UseBasicParsing -TimeoutSec 180
+    $bytes = [IO.File]::ReadAllBytes($tmp)
+    if ($bytes.Length -lt 200 -or [Text.Encoding]::ASCII.GetString($bytes, 0, 4) -ne 'SPVB') { throw 'The download was not a backup file' }
+    Move-Item -Force $tmp (Join-Path $Dir $name)
+    $old = Get-ChildItem $Dir -Filter 'spv-backup-*.spvbackup' | Where-Object { $_.LastWriteTime -lt (Get-Date).AddDays(-$Keep) }
+    if ($old) { $old | Remove-Item -Force }
+    Add-Content $Log ("{0}  OK      {1}  {2:N0} KB  (deleted {3} old)" -f (Get-Date -Format 'yyyy-MM-dd HH:mm'), $name, ($bytes.Length / 1KB), @($old).Count)
+} catch {
+    Remove-Item $tmp -ErrorAction SilentlyContinue
+    Add-Content $Log ("{0}  FAILED  {1}" -f (Get-Date -Format 'yyyy-MM-dd HH:mm'), $_.Exception.Message)
+    exit 1
+}
+'''
+
+INSTALL_PS1 = r'''$ErrorActionPreference = 'Stop'
+$Dir = Join-Path ([Environment]::GetFolderPath('MyDocuments')) 'SPV Backups'
+New-Item -ItemType Directory -Force -Path $Dir | Out-Null
+$Script = Join-Path $Dir 'spv-weekly-backup.ps1'
+[IO.File]::WriteAllText($Script, [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('__WEEKLY__')))
+$action   = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument ('-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File "' + $Script + '"')
+$trigger  = New-ScheduledTaskTrigger -Weekly -DaysOfWeek Sunday -At 11am
+$settings = New-ScheduledTaskSettingsSet -StartWhenAvailable -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -ExecutionTimeLimit (New-TimeSpan -Minutes 15)
+$me       = New-ScheduledTaskPrincipal -UserId ([Security.Principal.WindowsIdentity]::GetCurrent().Name) -LogonType Interactive -RunLevel Limited
+try {
+    Register-ScheduledTask -TaskName 'SPV School weekly backup' -Action $action -Trigger $trigger -Settings $settings -Principal $me `
+        -Description 'Downloads the SPV School backup every Sunday and deletes copies older than 2 weeks.' -Force | Out-Null
+} catch {
+    Write-Host ('Could not create the weekly task: ' + $_.Exception.Message) -ForegroundColor Red
+    Write-Host 'Right-click SPV-weekly-backup-setup.cmd and choose "Run as administrator", then try again.'
+    return
+}
+Write-Host ''
+Write-Host 'Weekly backup is set up: every Sunday at 11 AM (or the next time this PC is on).' -ForegroundColor Green
+Write-Host ('Folder: ' + $Dir)
+Write-Host 'Making the first copy now...'
+& powershell.exe -NoProfile -ExecutionPolicy Bypass -File $Script
+if ($LASTEXITCODE -eq 0) { Write-Host 'First copy saved.' -ForegroundColor Green } else { Write-Host 'First copy failed - see backup-log.txt in the folder.' -ForegroundColor Red }
+Get-Content (Join-Path $Dir 'backup-log.txt') -Tail 1
+Start-Process explorer.exe $Dir
+'''
+
+
+def windows_setup(token: str, url: str) -> bytes:
+    """A double-click .cmd that installs the weekly copy (no admin rights needed). The installer is the
+    text after the #SPV-INSTALL# marker; cmd stops before it and PowerShell reads it from this same file."""
+    weekly = WEEKLY_PS1.replace("__URL__", url).replace("__KEY__", token)
+    inst = INSTALL_PS1.replace("__WEEKLY__", base64.b64encode(weekly.encode("utf-8")).decode())
+    cmd = ("@echo off\r\n"
+           "title SPV School - weekly backup setup\r\n"
+           "echo Setting up the weekly SPV School backup on this computer...\r\n"
+           'set "SPVSELF=%~f0"\r\n'
+           "powershell.exe -NoProfile -ExecutionPolicy Bypass -Command "
+           "\"$t=[IO.File]::ReadAllText($env:SPVSELF); $i=$t.LastIndexOf('#SPV-INSTALL#'); "
+           "Invoke-Expression $t.Substring($i+13)\"\r\n"
+           "echo.\r\n"
+           "echo You can close this window.\r\n"
+           "pause\r\n"
+           "exit /b\r\n"
+           "#SPV-INSTALL#\r\n")
+    return (cmd + inst.replace("\r\n", "\n").replace("\n", "\r\n")).encode("ascii")
